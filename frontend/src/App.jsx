@@ -693,7 +693,9 @@ function App() {
   // Route Guard: enforce page visibility based on role permissions
   useEffect(() => {
     if (isLoggedIn && portalPermissions && Array.isArray(portalPermissions.allowed_pages) && !portalPermissions.allowed_pages.includes('*')) {
-      if (!portalPermissions.allowed_pages.includes(currentTab)) {
+      const isAllowed = portalPermissions.allowed_pages.includes(currentTab) ||
+        (currentTab === 'dashboard' && portalPermissions.allowed_pages.includes('dashboard-new'));
+      if (!isAllowed) {
         const fallbackTab = portalPermissions.allowed_pages[0] || 'dashboard';
         setCurrentTab(fallbackTab);
       }
@@ -987,7 +989,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (isLoggedIn && (currentTab === 'bom' || currentTab === 'work-orders')) {
+    if (isLoggedIn && (currentTab === 'bom' || currentTab === 'work-orders' || currentTab === 'workflow')) {
       loadBOMs();
     }
   }, [bomFgWarehouse, isLoggedIn, currentTab]);
@@ -3846,7 +3848,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (isLoggedIn && (currentTab === 'inventory' || currentTab === 'work-orders' || currentTab === 'bom')) {
+    if (isLoggedIn && (currentTab === 'inventory' || currentTab === 'work-orders' || currentTab === 'bom' || currentTab === 'workflow')) {
       loadItems();
     }
   }, [isLoggedIn, currentTab]);
@@ -4259,7 +4261,8 @@ function App() {
     // 2. Select initial permitted tab BEFORE setting isLoggedIn to prevent wasteful mounting & loading on dashboard
     let initialTab = 'dashboard';
     if (perms && Array.isArray(perms.allowed_pages) && !perms.allowed_pages.includes('*')) {
-      if (!perms.allowed_pages.includes('dashboard')) {
+      const allowsDashboard = perms.allowed_pages.includes('dashboard') || perms.allowed_pages.includes('dashboard-new');
+      if (!allowsDashboard) {
         initialTab = perms.allowed_pages[0] || 'dashboard';
       }
     }
@@ -6001,7 +6004,7 @@ function App() {
     : Math.max(1, Math.ceil(filteredWorkOrders.length / recordsPerPage));
 
   useEffect(() => {
-    if (isLoggedIn && (currentTab === 'work-orders' || currentTab === 'dashboard')) {
+    if (isLoggedIn && (currentTab === 'work-orders' || currentTab === 'dashboard' || currentTab === 'workflow')) {
       loadWorkOrders();
       loadMaintenanceSchedules();
     }
@@ -6363,36 +6366,8 @@ function App() {
           setSyncStatusMsg={setSyncStatusMsg}
         />
 
-        {/* Dashboard Tab */}
-        {currentTab === 'dashboard' && (
-          <DashboardTab
-            workOrders={workOrders}
-            inventory={inventory}
-            erpItems={erpItems}
-            maintenanceRecords={maintenanceRecords}
-            laboratoryRecords={laboratoryRecords}
-            cleaningRecords={cleaningRecords}
-            safetyRecords={safetyRecords}
-            availableWarehouses={availableWarehouses}
-            activeWOsCount={activeWOsCount}
-            pendingWOsCount={pendingWOsCount}
-            inProgressJobCardsCount={inProgressJobCardsCount}
-            lowStockCount={lowStockCount}
-            totalProduction={totalProduction}
-            goodProduction={goodProduction}
-            looseProduction={looseProduction}
-            woMonitorPage={woMonitorPage}
-            setWoMonitorPage={setWoMonitorPage}
-            setCurrentTab={setCurrentTab}
-            setSelectedWOId={setSelectedWOId}
-            fullscreenElement={fullscreenElement}
-            setFullscreenElement={setFullscreenElement}
-            WORK_ORDER_ACTIVE_STATUSES={WORK_ORDER_ACTIVE_STATUSES}
-          />
-        )}
-
-        {/* Dashboard New Tab */}
-        {currentTab === 'dashboard-new' && (
+        {/* Dashboard Tab (Production Floor Dashboard) */}
+        {(currentTab === 'dashboard' || currentTab === 'dashboard-new') && (
           <DashboardNewTab
             workOrders={workOrders}
             inventory={inventory}
@@ -6410,6 +6385,7 @@ function App() {
             goodProduction={goodProduction}
             looseProduction={looseProduction}
             onNavigate={setCurrentTab}
+            setCurrentTab={setCurrentTab}
             setSelectedWOId={setSelectedWOId}
             onNewWO={() => setShowNewWODrawer(true)}
             WORK_ORDER_ACTIVE_STATUSES={WORK_ORDER_ACTIVE_STATUSES}
@@ -6704,7 +6680,7 @@ function App() {
           <IncidentsTab
             safetyRecords={safetyRecords}
             setSafetyRecords={setSafetyRecords}
-            onBack={() => setCurrentTab('dashboard-new')}
+            onBack={() => setCurrentTab('dashboard')}
             onNavigate={setCurrentTab}
             setSelectedWOId={setSelectedWOId}
             workOrders={workOrders}
@@ -6722,6 +6698,8 @@ function App() {
             simSpeed={simSpeed}
             setSimSpeed={setSimSpeed}
             bomList={bomList}
+            bomLoading={bomLoading}
+            loadBOMs={loadBOMs}
             workOrders={workOrders}
             erpItems={erpItems}
             loadWorkOrders={loadWorkOrders}

@@ -3,7 +3,6 @@ import test from 'node:test';
 
 const allNavItems = [
   { id: 'dashboard', label: '📊 Dashboard' },
-  { id: 'dashboard-new', label: '✨ Dashboard New' },
   { id: 'workflow', label: '🔄 Business Workflow' },
   { id: 'approvals', label: '✅ Form Approvals' },
   { id: 'work-orders', label: '📋 Work Orders' },
@@ -24,17 +23,32 @@ function getVisibleNavItems(navItems, allowedPages) {
   if (!allowedPages || allowedPages.includes('*')) {
     return navItems;
   }
-  return navItems.filter(item => allowedPages.includes(item.id));
+  return navItems.filter(item => {
+    if (item.id === 'dashboard') {
+      return allowedPages.includes('dashboard') || allowedPages.includes('dashboard-new');
+    }
+    return allowedPages.includes(item.id);
+  });
 }
 
 test('super-admin allowedPages=["*"] renders all navigation items', () => {
   const visible = getVisibleNavItems(allNavItems, ['*']);
-  assert.equal(visible.length, 16);
+  assert.equal(visible.length, 15);
 });
 
 test('null or undefined allowedPages defaults to all navigation items', () => {
-  assert.equal(getVisibleNavItems(allNavItems, null).length, 16);
-  assert.equal(getVisibleNavItems(allNavItems, undefined).length, 16);
+  assert.equal(getVisibleNavItems(allNavItems, null).length, 15);
+  assert.equal(getVisibleNavItems(allNavItems, undefined).length, 15);
+});
+
+test('role with dashboard or dashboard-new can access Dashboard tab', () => {
+  const withDashboard = getVisibleNavItems(allNavItems, ['dashboard']);
+  assert.equal(withDashboard.length, 1);
+  assert.equal(withDashboard[0].id, 'dashboard');
+
+  const withDashboardNew = getVisibleNavItems(allNavItems, ['dashboard-new']);
+  assert.equal(withDashboardNew.length, 1);
+  assert.equal(withDashboardNew[0].id, 'dashboard');
 });
 
 test('Gardener role sees exclusively Cleaning & Sanitation tab', () => {

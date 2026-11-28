@@ -266,7 +266,7 @@ fixtures = [
 		"dt": "Custom Field",
 		"filters": [
 			["fieldname", "in", [
-				"work_order", "custom_production_line", "custom_extra_goods_warehouse",
+				"work_order", "custom_production_line", "custom_extra_goods_warehouse", "custom_batch_no",
 				"incident_section", "is_incident", "incident_severity", "incident_note", "linked_incident"
 			]]
 		]

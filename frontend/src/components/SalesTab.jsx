@@ -82,7 +82,7 @@ export function SalesInvoiceFormModal({ onClose, onSubmit, products, initialData
   const [customer, setCustomer] = useState(initialData?.customer || '');
   const [postingDate, setPostingDate] = useState(initialData?.posting_date || new Date().toISOString().slice(0, 10));
   const [dueDate, setDueDate] = useState(initialData?.due_date || new Date().toISOString().slice(0, 10));
-  
+
   // ERPNext Sales Configuration States
   const [priceList, setPriceList] = useState(initialData?.selling_price_list || initialData?.price_list || 'Standard Selling');
   const [taxTemplate, setTaxTemplate] = useState(initialData?.taxes_and_charges || 'Fiji Tax - CWFPL');

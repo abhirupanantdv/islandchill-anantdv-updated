@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import './WorkOrdersTab.css';
 import WorkOrderMaintenancePanel from './WorkOrderMaintenancePanel';
+import WorkOrderStockTransactions from './WorkOrderStockTransactions';
 import { frappe } from '../services/frappe';
+import { FileDown } from 'lucide-react';
 
 export default function WorkOrdersTab({
   woLoading,
@@ -137,7 +139,8 @@ export default function WorkOrdersTab({
                   const operationTabOptions = [
                     ['materials', materialsLabel, false, ''],
                     ['maintenance', maintLabel, false, ''],
-                    ['job-card', jobCardLabel, !isCancelled && !isBothCompleted, jobCardDisabledReason]
+                    ['job-card', jobCardLabel, !isCancelled && !isBothCompleted, jobCardDisabledReason],
+                    ['transactions', '📦 Stock Transactions', false, '']
                   ];
                   const requestedTab = operationTabs[wo.id] || 'materials';
                   const activeTab = operationTabOptions.some(([tab, , disabled]) => tab === requestedTab && !disabled)
@@ -159,6 +162,18 @@ export default function WorkOrdersTab({
                           <span className={`badge badge-${wo.status.toLowerCase().replace(/\s+/g, '-')}`}>
                             {wo.status}
                           </span>
+                          <button
+                            className="secondary-btn"
+                            title="Download Work Order PDF"
+                            style={{ padding: '6px 10px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                            onClick={() => {
+                              const pdfUrl = frappe.getWorkOrderPdfUrl(wo.id);
+                              window.open(pdfUrl, '_blank');
+                            }}
+                          >
+                            <FileDown size={14} />
+                            Download PDF
+                          </button>
                           {isWorkOrderReadyForFinish(wo) && (
                             <button
                               className="primary-btn"
@@ -228,6 +243,14 @@ export default function WorkOrdersTab({
                           <span className="metadata-label">Batch Size</span>
                           <span className="metadata-value">{Number(wo.quantity).toFixed(2)} Box</span>
                         </div>
+                        {wo.batchNo && (
+                          <div className="metadata-item">
+                            <span className="metadata-label">Batch No</span>
+                            <span className="metadata-value" style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                              🏷️ {wo.batchNo}
+                            </span>
+                          </div>
+                        )}
                         <div className="metadata-item">
                           <span className="metadata-label">Produced Qty</span>
                           <span className="metadata-value">{Number(wo.produced || 0).toFixed(2)} Box</span>
@@ -556,6 +579,17 @@ export default function WorkOrdersTab({
                               ))}
                             </div>
                           )}
+                          </div>
+
+                          {/* 4th Tab: Stock Transactions */}
+                          <div
+                            role="tabpanel"
+                            id={`${wo.id}-transactions-panel`}
+                            aria-labelledby={`${wo.id}-transactions-tab`}
+                            hidden={activeTab !== 'transactions'}
+                            tabIndex={0}
+                          >
+                            <WorkOrderStockTransactions workOrder={wo} isLiveMode={isLiveMode} />
                           </div>
                         </div>
                       )}

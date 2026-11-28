@@ -42,7 +42,8 @@ function computeWorkOrderOperationTabs(wo, requestedTab = 'materials') {
   const operationTabOptions = [
     ['materials', materialsLabel, false, ''],
     ['maintenance', maintLabel, false, ''],
-    ['job-card', jobCardLabel, !isCancelled && !isBothCompleted, jobCardDisabledReason]
+    ['job-card', jobCardLabel, !isCancelled && !isBothCompleted, jobCardDisabledReason],
+    ['transactions', '📦 Stock Transactions', false, '']
   ];
 
   const activeTab = operationTabOptions.some(([tab, , disabled]) => tab === requestedTab && !disabled)

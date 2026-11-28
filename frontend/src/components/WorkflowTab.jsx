@@ -15,7 +15,9 @@ import {
   ArrowRight,
   Factory,
   ChevronRight,
-  Loader2
+  Loader2,
+  RefreshCw,
+  AlertCircle
 } from 'lucide-react';
 import React, { useState, useEffect, useMemo } from 'react';
 import { frappe } from '../services/frappe';
@@ -33,22 +35,66 @@ export default function WorkflowTab({
   simSpeed,
   setSimSpeed,
   bomList = [],
+  bomLoading = false,
+  loadBOMs,
   workOrders = [],
   erpItems = [],
   loadWorkOrders = () => { }
 }) {
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [internalBoms, setInternalBoms] = useState([]);
+  const [internalLoading, setInternalLoading] = useState(false);
+
+  // Self-healing: if parent hasn't loaded BOMs yet, trigger loadBOMs or fetch directly
+  useEffect(() => {
+    if ((!bomList || bomList.length === 0) && !bomLoading) {
+      if (typeof loadBOMs === 'function') {
+        loadBOMs();
+      } else {
+        setInternalLoading(true);
+        frappe.getBOMs(200, 0, 'Finished Goods - CWFPL').then(res => {
+          if (res && res.length > 0) setInternalBoms(res);
+        }).catch(err => {
+          console.error('[WorkflowTab] Failed to fetch BOMs:', err);
+        }).finally(() => {
+          setInternalLoading(false);
+        });
+      }
+    }
+  }, [bomList, loadBOMs, bomLoading]);
+
+  const effectiveBomList = (bomList && bomList.length > 0) ? bomList : internalBoms;
+  const isBomLoading = bomLoading || internalLoading;
+
+  const handleRefreshBoms = () => {
+    if (typeof loadBOMs === 'function') loadBOMs();
+    setInternalLoading(true);
+    frappe.getBOMs(200, 0, 'Finished Goods - CWFPL').then(res => {
+      if (res && res.length > 0) setInternalBoms(res);
+    }).catch(err => {
+      console.error('[WorkflowTab] Refresh error:', err);
+    }).finally(() => {
+      setInternalLoading(false);
+    });
+  };
 
   // Strictly filter items with Item Group as "Finished Goods" (no hardcoded fallback values)
   // Filter active BOMs (is_active === 1 / active) and map to items with name and image
   const activeBomItems = useMemo(() => {
-    if (!bomList || bomList.length === 0) return [];
+    if (!effectiveBomList || effectiveBomList.length === 0) return [];
 
     // Filter BOMs where is_active is 1/true AND is_default is 1/true
-    const activeBoms = (bomList || []).filter(b =>
+    let activeBoms = (effectiveBomList || []).filter(b =>
       (b.is_active === 1 || b.is_active === true || b.active === 1 || b.active === true || b.is_active === undefined) &&
       (b.is_default === 1 || b.is_default === true || b.isDefault === true || b.is_default === undefined)
     );
+
+    // Fallback: If no default BOMs matched, show all active BOMs
+    if (activeBoms.length === 0) {
+      activeBoms = (effectiveBomList || []).filter(b =>
+        b.is_active === 1 || b.is_active === true || b.active === 1 || b.active === true || b.is_active === undefined
+      );
+    }
 
     return activeBoms.map(bom => {
       const fgCode = (bom.item || bom.itemCode || bom.name || '').trim();
@@ -75,7 +121,7 @@ export default function WorkflowTab({
         is_active: bom.is_active || 1
       };
     });
-  }, [bomList, erpItems]);
+  }, [effectiveBomList, erpItems]);
 
   // Selected BOM ID state (first active BOM selected by default)
   const [selectedBomId, setSelectedBomId] = useState('');
@@ -756,190 +802,244 @@ export default function WorkflowTab({
               </p>
             </div>
 
-            {totalPages > 1 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => setBomPage(prev => Math.max(0, prev - 1))}
-                  disabled={bomPage === 0}
-                  style={{
-                    padding: '6px 14px',
-                    borderRadius: '10px',
-                    border: '1px solid #cbd5e1',
-                    backgroundColor: bomPage === 0 ? '#f8fafc' : '#ffffff',
-                    color: bomPage === 0 ? '#94a3b8' : '#334155',
-                    fontSize: '13px',
-                    fontWeight: '700',
-                    cursor: bomPage === 0 ? 'not-allowed' : 'pointer',
-                    transition: 'all 0.2s ease'
-                  }}
-                >
-                  ◀ Prev
-                </button>
-                <span style={{ fontSize: '13px', fontWeight: '700', color: '#64748b', backgroundColor: '#f1f5f9', padding: '6px 14px', borderRadius: '10px' }}>
-                  Page {bomPage + 1} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setBomPage(prev => Math.min(totalPages - 1, prev + 1))}
-                  disabled={bomPage >= totalPages - 1}
-                  style={{
-                    padding: '6px 14px',
-                    borderRadius: '10px',
-                    border: '1px solid #cbd5e1',
-                    backgroundColor: bomPage >= totalPages - 1 ? '#f8fafc' : '#ffffff',
-                    color: bomPage >= totalPages - 1 ? '#94a3b8' : '#334155',
-                    fontSize: '13px',
-                    fontWeight: '700',
-                    cursor: bomPage >= totalPages - 1 ? 'not-allowed' : 'pointer',
-                    transition: 'all 0.2s ease'
-                  }}
-                >
-                  Next ▶
-                </button>
-              </div>
-            )}
-          </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={handleRefreshBoms}
+                disabled={isBomLoading}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#0284c7',
+                  fontSize: '13px',
+                  fontWeight: '700',
+                  cursor: isBomLoading ? 'not-allowed' : 'pointer',
+                  transition: 'all 0.2s ease'
+                }}
+              >
+                <RefreshCw size={14} className={isBomLoading ? 'animate-spin' : ''} />
+                <span>{isBomLoading ? 'Refreshing...' : 'Refresh BOMs'}</span>
+              </button>
 
-          {/* Grid of Product Family Cards */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
-            gap: '20px'
-          }}>
-            {visibleActiveBomItems.map((item) => {
-              const isSelected = item.bomId === selectedBomId;
-              const rawImage = item?.image || item?.image_url || item?.image_path;
-
-              let fullImgUrl = null;
-              if (rawImage) {
-                const conn = frappe.getConnectionSettings();
-                const baseUrl = (conn && conn.url) ? conn.url.replace(/\/+$/, '') : window.location.origin;
-                fullImgUrl = rawImage.startsWith('http') || rawImage.startsWith('data:')
-                  ? rawImage
-                  : `${baseUrl}${rawImage.startsWith('/') ? '' : '/'}${rawImage}`;
-              }
-
-              return (
-                <div
-                  key={item.bomId}
-                  onClick={() => {
-                    setSelectedBomId(item.bomId);
-                    setSelectedWOId('');
-                    setSimStep(0);
-                    setWorkflowScreen('operations');
-                  }}
-                  style={{
-                    backgroundColor: '#ffffff',
-                    border: isSelected ? '2.5px solid #0284c7' : '1.5px solid #e2e8f0',
-                    borderRadius: '20px',
-                    padding: '20px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    textAlign: 'center',
-                    cursor: 'pointer',
-                    position: 'relative',
-                    transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                    boxShadow: isSelected
-                      ? '0 12px 28px rgba(2, 132, 199, 0.16), 0 0 0 1px #0284c7'
-                      : '0 4px 12px rgba(0, 0, 0, 0.02)'
-                  }}
-                >
-                  {/* Image Box */}
-                  <div style={{
-                    width: '100%',
-                    height: '130px',
-                    backgroundColor: '#f8fafc',
-                    borderRadius: '14px',
-                    border: '1px solid #f1f5f9',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '12px',
-                    marginBottom: '14px',
-                    overflow: 'hidden'
-                  }}>
-                    {fullImgUrl ? (
-                      <img
-                        src={fullImgUrl}
-                        alt={item.name}
-                        onError={(e) => {
-                          const relUrl = rawImage.startsWith('/') ? rawImage : `/${rawImage}`;
-                          if (e.target.src !== `${window.location.origin}${relUrl}`) {
-                            e.target.src = relUrl;
-                          } else {
-                            e.target.style.display = 'none';
-                            if (e.target.nextSibling) {
-                              e.target.nextSibling.style.display = 'flex';
-                            }
-                          }
-                        }}
-                        style={{
-                          maxHeight: '106px',
-                          maxWidth: '100%',
-                          objectFit: 'contain',
-                          filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.06))'
-                        }}
-                      />
-                    ) : null}
-                    <div style={{
-                      display: fullImgUrl ? 'none' : 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}>
-                      <GlassWater size={44} color="#0284c7" />
-                    </div>
-                  </div>
-
-                  {/* Title */}
-                  <div style={{
-                    fontSize: '15px',
-                    fontWeight: '800',
-                    color: '#0f172a',
-                    marginBottom: '4px',
-                    lineHeight: '1.3',
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden'
-                  }}>
-                    {item.name}
-                  </div>
-
-                  {/* Subtitle */}
-                  <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '14px' }}>
-                    {item.itemGroup || 'Finished Goods'}
-                  </div>
-
-                  {/* Action Button */}
+              {totalPages > 1 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <button
                     type="button"
+                    onClick={() => setBomPage(prev => Math.max(0, prev - 1))}
+                    disabled={bomPage === 0}
                     style={{
-                      marginTop: 'auto',
-                      width: '100%',
-                      padding: '8px 12px',
-                      borderRadius: '12px',
-                      border: 'none',
-                      backgroundColor: '#e0f2fe',
-                      color: '#0369a1',
-                      fontSize: '12px',
-                      fontWeight: '800',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
+                      padding: '6px 14px',
+                      borderRadius: '10px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: bomPage === 0 ? '#f8fafc' : '#ffffff',
+                      color: bomPage === 0 ? '#94a3b8' : '#334155',
+                      fontSize: '13px',
+                      fontWeight: '700',
+                      cursor: bomPage === 0 ? 'not-allowed' : 'pointer',
                       transition: 'all 0.2s ease'
                     }}
                   >
-                    View Operations
+                    ◀ Prev
+                  </button>
+                  <span style={{ fontSize: '13px', fontWeight: '700', color: '#64748b', backgroundColor: '#f1f5f9', padding: '6px 14px', borderRadius: '10px' }}>
+                    Page {bomPage + 1} of {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setBomPage(prev => Math.min(totalPages - 1, prev + 1))}
+                    disabled={bomPage >= totalPages - 1}
+                    style={{
+                      padding: '6px 14px',
+                      borderRadius: '10px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: bomPage >= totalPages - 1 ? '#f8fafc' : '#ffffff',
+                      color: bomPage >= totalPages - 1 ? '#94a3b8' : '#334155',
+                      fontSize: '13px',
+                      fontWeight: '700',
+                      cursor: bomPage >= totalPages - 1 ? 'not-allowed' : 'pointer',
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    Next ▶
                   </button>
                 </div>
-              );
-            })}
+              )}
+            </div>
           </div>
+
+          {/* Grid of Product Family Cards */}
+          {isBomLoading && activeBomItems.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '60px 20px', color: '#64748b' }}>
+              <Loader2 size={32} className="animate-spin" style={{ margin: '0 auto 12px', display: 'block', color: '#0284c7' }} />
+              <div style={{ fontSize: '15px', fontWeight: '700', color: '#1e293b' }}>Loading BOM Recipes...</div>
+              <p style={{ margin: '4px 0 0', fontSize: '13px' }}>Fetching bill of materials from ERPNext...</p>
+            </div>
+          ) : activeBomItems.length === 0 ? (
+            <div style={{
+              textAlign: 'center',
+              padding: '40px 20px',
+              backgroundColor: '#f8fafc',
+              borderRadius: '16px',
+              border: '1px dashed #cbd5e1',
+              color: '#64748b'
+            }}>
+              <AlertCircle size={32} style={{ margin: '0 auto 10px', display: 'block', color: '#f59e0b' }} />
+              <div style={{ fontSize: '15px', fontWeight: '700', color: '#1e293b' }}>No Active BOM Recipes Found</div>
+              <p style={{ margin: '6px 0 16px', fontSize: '13px' }}>No active Bill of Materials recipes were returned from ERPNext.</p>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={handleRefreshBoms}
+                style={{ margin: '0 auto' }}
+              >
+                Retry Loading BOMs
+              </button>
+            </div>
+          ) : (
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
+              gap: '20px'
+            }}>
+              {visibleActiveBomItems.map((item) => {
+                const isSelected = item.bomId === selectedBomId;
+                const rawImage = item?.image || item?.image_url || item?.image_path;
+
+                let fullImgUrl = null;
+                if (rawImage) {
+                  const conn = frappe.getConnectionSettings();
+                  const baseUrl = (conn && conn.url) ? conn.url.replace(/\/+$/, '') : window.location.origin;
+                  fullImgUrl = rawImage.startsWith('http') || rawImage.startsWith('data:')
+                    ? rawImage
+                    : `${baseUrl}${rawImage.startsWith('/') ? '' : '/'}${rawImage}`;
+                }
+
+                return (
+                  <div
+                    key={item.bomId}
+                    onClick={() => {
+                      setSelectedBomId(item.bomId);
+                      setSelectedWOId('');
+                      setSimStep(0);
+                      setWorkflowScreen('operations');
+                    }}
+                    style={{
+                      backgroundColor: '#ffffff',
+                      border: isSelected ? '2.5px solid #0284c7' : '1.5px solid #e2e8f0',
+                      borderRadius: '20px',
+                      padding: '20px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                      cursor: 'pointer',
+                      position: 'relative',
+                      transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                      boxShadow: isSelected
+                        ? '0 12px 28px rgba(2, 132, 199, 0.16), 0 0 0 1px #0284c7'
+                        : '0 4px 12px rgba(0, 0, 0, 0.02)'
+                    }}
+                  >
+                    {/* Image Box */}
+                    <div style={{
+                      width: '100%',
+                      height: '130px',
+                      backgroundColor: '#f8fafc',
+                      borderRadius: '14px',
+                      border: '1px solid #f1f5f9',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '12px',
+                      marginBottom: '14px',
+                      overflow: 'hidden'
+                    }}>
+                      {fullImgUrl ? (
+                        <img
+                          src={fullImgUrl}
+                          alt={item.name}
+                          onError={(e) => {
+                            const relUrl = rawImage.startsWith('/') ? rawImage : `/${rawImage}`;
+                            if (e.target.src !== `${window.location.origin}${relUrl}`) {
+                              e.target.src = relUrl;
+                            } else {
+                              e.target.style.display = 'none';
+                              if (e.target.nextSibling) {
+                                e.target.nextSibling.style.display = 'flex';
+                              }
+                            }
+                          }}
+                          style={{
+                            maxHeight: '106px',
+                            maxWidth: '100%',
+                            objectFit: 'contain',
+                            filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.06))'
+                          }}
+                        />
+                      ) : null}
+                      <div style={{
+                        display: fullImgUrl ? 'none' : 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}>
+                        <GlassWater size={44} color="#0284c7" />
+                      </div>
+                    </div>
+
+                    {/* Title */}
+                    <div style={{
+                      fontSize: '15px',
+                      fontWeight: '800',
+                      color: '#0f172a',
+                      marginBottom: '4px',
+                      lineHeight: '1.3',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden'
+                    }}>
+                      {item.name}
+                    </div>
+
+                    {/* Subtitle */}
+                    <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', marginBottom: '14px' }}>
+                      {item.itemGroup || 'Finished Goods'}
+                    </div>
+
+                    {/* Action Button */}
+                    <button
+                      type="button"
+                      style={{
+                        marginTop: 'auto',
+                        width: '100%',
+                        padding: '8px 12px',
+                        borderRadius: '12px',
+                        border: 'none',
+                        backgroundColor: '#e0f2fe',
+                        color: '#0369a1',
+                        fontSize: '12px',
+                        fontWeight: '800',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        transition: 'all 0.2s ease'
+                      }}
+                    >
+                      View Operations
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : (
         /* SCREEN 2: Selected Product Operations View */
@@ -1099,7 +1199,7 @@ export default function WorkflowTab({
                 const isActive = simStep === idx;
                 const isPassed = simStep > idx;
                 const isWOCurrentOp = activeWOOpIndex === idx;
-                
+
                 // Reduced color palette: Cohesive ocean blue for active / WO current op, emerald for done, slate for open
                 const badgeBg = isWOCurrentOp ? '#0284c7' : isActive ? '#0284c7' : isPassed ? '#059669' : '#64748b';
 
@@ -1121,8 +1221,8 @@ export default function WorkflowTab({
                         boxShadow: isWOCurrentOp
                           ? '0 8px 22px rgba(2, 132, 199, 0.22)'
                           : isActive
-                          ? '0 8px 20px rgba(2, 132, 199, 0.14)'
-                          : '0 2px 4px rgba(0,0,0,0.02)',
+                            ? '0 8px 20px rgba(2, 132, 199, 0.14)'
+                            : '0 2px 4px rgba(0,0,0,0.02)',
                         transition: 'all 0.25s ease',
                         transform: isWOCurrentOp || isActive ? 'translateY(-2px)' : 'none'
                       }}

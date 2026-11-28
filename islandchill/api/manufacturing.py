@@ -735,7 +735,47 @@ def finish_work_order(work_order, qty=None, process_loss_qty=None, scrap_items=N
         for item in stock_entry.get("scrap_items") or []:
             item.allow_zero_valuation_rate = 1
 
+        # Finished Goods Auto-Batch Generation & Assignment (Configurable via Item & Stock Settings)
+        batch_no = None
+        item_has_batch = frappe.db.get_value("Item", wo.production_item, "has_batch_no")
+        item_batch_series = frappe.db.get_value("Item", wo.production_item, "batch_number_series")
+        stock_batch_prefix = frappe.db.get_single_value("Stock Settings", "naming_series_prefix") or "BATCH-"
+
+        # Ensure batch series is configured (fallback to Stock Settings naming series or standard pattern)
+        chosen_series = item_batch_series or f"{stock_batch_prefix}.YYYY.-.MM.-.#####"
+
+        if item_has_batch:
+            try:
+                batch_doc = frappe.new_doc("Batch")
+                batch_doc.item = wo.production_item
+                batch_doc.reference_doctype = "Work Order"
+                batch_doc.reference_name = wo.name
+                batch_doc.qty_to_produce = qty_to_manufacture
+                batch_doc.manufacturing_date = posting_d
+                # Autoname using configured series if not set
+                if not batch_doc.batch_id:
+                    batch_doc.batch_id = frappe.model.naming.make_autoname(chosen_series, doc=batch_doc)
+                batch_doc.insert(ignore_permissions=True)
+                batch_no = batch_doc.name
+            except Exception as e:
+                frappe.log_error(f"Error auto-creating batch for Work Order {work_order}: {e}", "Manufacturing Auto Batch")
+                # Fallback: check if existing batch for this WO exists
+                existing_batch = frappe.db.get_value("Batch", {"reference_name": wo.name, "item": wo.production_item}, "name")
+                if existing_batch:
+                    batch_no = existing_batch
+
+        # Assign batch_no to finished goods items if batch generated
+        if batch_no:
+            for item in stock_entry.get("items") or []:
+                if item.is_finished_item:
+                    item.batch_no = batch_no
+                    item.use_serial_batch_fields = 1
+
         stock_entry.insert(ignore_permissions=False)
+
+        # Update Work Order custom_batch_no if field exists
+        if batch_no and wo.meta.has_field("custom_batch_no"):
+            wo.db_set("custom_batch_no", batch_no)
 
         # After insertion, calculate and set correct rates for the extra goods row
         main_fg = None
@@ -782,6 +822,7 @@ def finish_work_order(work_order, qty=None, process_loss_qty=None, scrap_items=N
             "work_order": work_order,
             "stock_entry": stock_entry.name,
             "stock_entry_docstatus": stock_entry.docstatus,
+            "batch_no": batch_no,
             "status": wo.status,
             "produced_qty": wo.produced_qty,
             "process_loss_qty": wo.process_loss_qty,
@@ -1311,6 +1352,7 @@ def get_work_order_dashboard(limit=20, start=0, company=None, status=None, searc
             "status", "bom_no", "company",
             "source_warehouse", "wip_warehouse", "fg_warehouse",
             "scrap_warehouse", "custom_extra_goods_warehouse", "custom_production_line", "process_loss_qty",
+            "custom_batch_no",
         ],
         order_by="creation desc",
         limit_page_length=limit,
@@ -1482,6 +1524,7 @@ def get_work_order_dashboard(limit=20, start=0, company=None, status=None, searc
             "fgWarehouse": wo.fg_warehouse or "",
             "scrapWarehouse": wo.scrap_warehouse or "",
             "extraGoodsWarehouse": wo.custom_extra_goods_warehouse or "",
+            "batchNo": wo.get("custom_batch_no") or "",
             "process_loss_qty": frappe.utils.flt(wo.process_loss_qty or 0),
             "jobCards": jc_by_wo.get(wo.name, []),
             "maintCompletedCount": completed_eqs_for_line,
@@ -1496,6 +1539,118 @@ def get_work_order_dashboard(limit=20, start=0, company=None, status=None, searc
         "data": data,
         "count": total_count,
     }
+
+
+@frappe.whitelist(allow_guest=True)
+def get_work_order_stock_transactions(work_order):
+    """
+    Returns all Stock Entries (Material Transfer, Manufacture) and their detail rows
+    associated with a Work Order.
+    """
+    if not work_order:
+        return {"success": False, "message": "work_order is required", "transactions": []}
+
+    try:
+        entries = frappe.get_all(
+            "Stock Entry",
+            filters={"work_order": work_order},
+            fields=[
+                "name", "stock_entry_type", "purpose", "docstatus",
+                "posting_date", "posting_time", "fg_completed_qty",
+                "total_outgoing_value", "total_incoming_value"
+            ],
+            order_by="posting_date asc, posting_time asc, creation asc",
+            ignore_permissions=True
+        )
+
+        transactions = []
+        for ste in entries:
+            ste_dict = dict(ste)
+            ste_dict["posting_date"] = str(ste_dict.get("posting_date") or "")
+            ste_dict["posting_time"] = str(ste_dict.get("posting_time") or "")
+            
+            # Status mapping
+            docstatus = frappe.utils.cint(ste_dict.get("docstatus", 0))
+            if docstatus == 1:
+                ste_dict["status"] = "Submitted"
+            elif docstatus == 2:
+                ste_dict["status"] = "Cancelled"
+            else:
+                ste_dict["status"] = "Draft"
+
+            items = frappe.get_all(
+                "Stock Entry Detail",
+                filters={"parent": ste.name},
+                fields=[
+                    "name", "item_code", "item_name", "qty", "uom",
+                    "s_warehouse", "t_warehouse", "is_finished_item", "batch_no",
+                    "serial_and_batch_bundle"
+                ],
+                order_by="idx asc",
+                ignore_permissions=True
+            )
+
+            # Resolve batch numbers from Serial and Batch Bundle (v15+) or Batch table
+            bundle_ids = [it.serial_and_batch_bundle for it in items if it.get("serial_and_batch_bundle")]
+            bundle_batch_map = {}
+            if bundle_ids:
+                bundle_entries = frappe.get_all(
+                    "Serial and Batch Entry",
+                    filters={"parent": ["in", bundle_ids]},
+                    fields=["parent", "batch_no"],
+                    ignore_permissions=True
+                )
+                for be in bundle_entries:
+                    if be.batch_no:
+                        bundle_batch_map[be.parent] = be.batch_no
+
+            ste_batches = frappe.get_all(
+                "Batch",
+                filters={"reference_name": ste.name},
+                fields=["item", "name"],
+                ignore_permissions=True
+            )
+            ste_batch_map = {b.item: b.name for b in ste_batches}
+
+            formatted_items = []
+            for it in items:
+                it_dict = dict(it)
+                if not it_dict.get("batch_no"):
+                    resolved = (
+                        bundle_batch_map.get(it_dict.get("serial_and_batch_bundle"))
+                        or ste_batch_map.get(it_dict.get("item_code"))
+                    )
+                    if resolved:
+                        it_dict["batch_no"] = resolved
+                formatted_items.append(it_dict)
+
+            ste_dict["items"] = formatted_items
+            transactions.append(ste_dict)
+
+        # Synchronize custom_batch_no on Work Order if finished goods batch was resolved
+        for t in transactions:
+            for it in t.get("items", []):
+                if it.get("is_finished_item") and it.get("batch_no"):
+                    try:
+                        wo_batch = frappe.db.get_value("Work Order", work_order, "custom_batch_no")
+                        if not wo_batch:
+                            frappe.db.set_value("Work Order", work_order, "custom_batch_no", it["batch_no"], update_modified=False)
+                    except Exception:
+                        pass
+
+        return {
+            "success": True,
+            "work_order": work_order,
+            "count": len(transactions),
+            "transactions": transactions
+        }
+    except Exception as e:
+        frappe.log_error(f"Error fetching stock transactions for WO {work_order}: {e}", "Manufacturing Stock Transactions")
+        return {
+            "success": False,
+            "error": str(e),
+            "transactions": []
+        }
 
 
 def parse_remarks_list(remarks_str):
@@ -1722,6 +1877,17 @@ def get_all_boms_list(limit=100, start=0, fg_warehouse=None):
         limit_start=start,
         ignore_permissions=True
     )
+    if not boms:
+        boms = frappe.get_all(
+            "BOM",
+            filters={"is_active": 1, "docstatus": 1},
+            fields=["name", "item", "item_name", "is_active", "is_default", "quantity", "uom"],
+            order_by="is_default desc, creation desc",
+            limit_page_length=limit,
+            limit_start=start,
+            ignore_permissions=True
+        )
+
     from erpnext.stock.utils import get_stock_balance
     fg_wh = (fg_warehouse or "").strip()
 
@@ -1738,6 +1904,7 @@ def get_all_boms_list(limit=100, start=0, fg_warehouse=None):
             "itemCode": b.item,
             "active": b.is_active or 1,
             "is_active": b.is_active,
+            "is_default": b.is_default,
             "isDefault": bool(b.is_default),
             "quantity": frappe.utils.flt(b.quantity or 1),
             "unit": b.uom or "Nos",

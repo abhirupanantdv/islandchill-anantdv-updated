@@ -41,7 +41,6 @@ export default function Sidebar({
 }) {
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, resetSelectedWO: true },
-    { id: 'dashboard-new', label: 'Dashboard New', icon: Sparkles },
     { id: 'workflow', label: 'Business Workflow', icon: GitBranch },
     { id: 'approvals', label: 'Form Approvals', icon: CheckCircle2 },
     { id: 'work-orders', label: 'Work Orders', icon: ClipboardList },
@@ -60,7 +59,12 @@ export default function Sidebar({
 
   const visibleNavItems = (!allowedPages || allowedPages.includes('*'))
     ? navItems
-    : navItems.filter(item => allowedPages.includes(item.id));
+    : navItems.filter(item => {
+        if (item.id === 'dashboard') {
+          return allowedPages.includes('dashboard') || allowedPages.includes('dashboard-new');
+        }
+        return allowedPages.includes(item.id);
+      });
 
   return (
     <aside className={`sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`}>

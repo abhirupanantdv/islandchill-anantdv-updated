@@ -44,17 +44,6 @@
   "show_on_app": 0
  },
  {
-  "area": "RTD Line",
-  "docstatus": 0,
-  "doctype": "Equipment List",
-  "equipments": "De-Palletizer",
-  "filling_line_1": 0,
-  "filling_line_2": 1,
-  "modified": "2026-09-25 14:58:40",
-  "name": "De-Palletizer",
-  "show_on_app": 0
- },
- {
   "area": "CSD / RTD Line",
   "docstatus": 0,
   "doctype": "Equipment List",
@@ -85,17 +74,6 @@
   "filling_line_2": 1,
   "modified": "2026-09-25 20:48:46.554347",
   "name": "Air Compressor - 1",
-  "show_on_app": 0
- },
- {
-  "area": "Utilities",
-  "docstatus": 0,
-  "doctype": "Equipment List",
-  "equipments": "Air Compressor",
-  "filling_line_1": 1,
-  "filling_line_2": 1,
-  "modified": "2026-09-25 20:52:25.556692",
-  "name": "Air Compressor",
   "show_on_app": 0
  },
  {
@@ -154,6 +132,17 @@
   "show_on_app": 0
  },
  {
+  "area": "RTD Line",
+  "docstatus": 0,
+  "doctype": "Equipment List",
+  "equipments": "De-Palletizer",
+  "filling_line_1": 0,
+  "filling_line_2": 1,
+  "modified": "2026-09-25 14:58:40",
+  "name": "De-Palletizer",
+  "show_on_app": 0
+ },
+ {
   "area": "Utilities",
   "docstatus": 0,
   "doctype": "Equipment List",
@@ -173,6 +162,17 @@
   "filling_line_2": 1,
   "modified": "2026-09-25 20:50:50.430392",
   "name": "Conveyors",
+  "show_on_app": 0
+ },
+ {
+  "area": "Utilities",
+  "docstatus": 0,
+  "doctype": "Equipment List",
+  "equipments": "Air Compressor",
+  "filling_line_1": 1,
+  "filling_line_2": 1,
+  "modified": "2026-09-25 20:52:25.556692",
+  "name": "Air Compressor",
   "show_on_app": 0
  }
 ]

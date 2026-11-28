@@ -3261,6 +3261,28 @@ async getEquipmentList(params = {}) {
     return json.message;
   }
 
+  getWorkOrderPdfUrl(workOrderId, format = 'Standard', noLetterhead = 0) {
+    const { url } = this.connection;
+    const baseUrl = this.resolveUrl(url);
+    return `${baseUrl}/api/method/frappe.utils.print_format.download_pdf?doctype=Work%20Order&name=${encodeURIComponent(workOrderId)}&format=${encodeURIComponent(format)}&no_letterhead=${noLetterhead}`;
+  }
+
+  async getWorkOrderStockTransactions(workOrderId) {
+    if (!workOrderId) return { success: false, transactions: [] };
+    if (this.connection.isLive) {
+      try {
+        const res = await this.callIslandChillMethod('get_work_order_stock_transactions', {
+          work_order: workOrderId
+        });
+        return res || { success: false, transactions: [] };
+      } catch (err) {
+        console.error(`Failed to fetch stock transactions for Work Order ${workOrderId}:`, err);
+        return { success: false, error: err.message, transactions: [] };
+      }
+    }
+    return { success: true, transactions: [] };
+  }
+
   async verifyForm(doctype, name, notes = '') {
     if (this.connection.isLive) {
       try {
