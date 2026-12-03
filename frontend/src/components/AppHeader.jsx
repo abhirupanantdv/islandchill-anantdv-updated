@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { frappe } from '../services/frappe';
 import {
   Bell,
@@ -32,6 +32,39 @@ export default function AppHeader({
   setSettingsApiSecret,
   setSyncStatusMsg
 }) {
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const loadNotifications = useCallback(async () => {
+    const res = await frappe.getMesNotifications(15);
+    setNotifications(res.notifications || []);
+    setUnreadCount(Number(res.unread_count || 0));
+  }, []);
+
+  useEffect(() => {
+    if (currentUser) {
+      loadNotifications();
+    }
+  }, [currentUser, loadNotifications]);
+
+  useEffect(() => {
+    if (showNotifications) {
+      loadNotifications();
+    }
+  }, [showNotifications, loadNotifications]);
+
+  const handleMarkRead = async (name = null) => {
+    await frappe.markMesNotificationRead(name);
+    if (name) {
+      setNotifications(prev => prev.map(n => n.name === name ? { ...n, read: 1 } : n));
+      setUnreadCount(prev => Math.max(0, prev - 1));
+    } else {
+      setNotifications(prev => prev.map(n => ({ ...n, read: 1 })));
+      setUnreadCount(0);
+    }
+  };
+
+  const totalBadgeCount = (lowStockCount || 0) + unreadCount;
   const handleOpenSettings = () => {
     const conn = frappe.getConnectionSettings();
     setSettingsUrl(conn.url || 'https://demo.erpnext.com');
@@ -75,56 +108,75 @@ export default function AppHeader({
             style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
           >
             <Bell size={18} />
-            {lowStockCount > 0 && <span className="bell-badge">{lowStockCount}</span>}
+            {totalBadgeCount > 0 && <span className="bell-badge">{totalBadgeCount}</span>}
           </button>
           {showNotifications && (
             <div className="notification-dropdown">
               <div className="notification-header">
                 <h3>Alerts & Messages</h3>
-                <button
-                  onClick={() => setShowNotifications(false)}
-                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', cursor: 'pointer' }}
-                >
-                  <X size={16} />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {unreadCount > 0 && (
+                    <button
+                      onClick={() => handleMarkRead(null)}
+                      style={{ fontSize: '11px', color: '#2563eb', background: 'transparent', border: 'none', cursor: 'pointer', fontWeight: 600 }}
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setShowNotifications(false)}
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', cursor: 'pointer' }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
               </div>
               <div className="notification-body">
                 {/* Low Stock Items */}
-                {Object.keys(inventory).filter(key => inventory[key].qty < inventory[key].minLevel).length > 0 ? (
-                  Object.keys(inventory).filter(key => inventory[key].qty < inventory[key].minLevel).map(key => (
-                    <div key={key} className="notification-item warning" onClick={() => { setCurrentTab('inventory'); setShowNotifications(false); }}>
-                      <span className="notification-icon" style={{ display: 'inline-flex', color: 'var(--warning, #f59e0b)' }}>
-                        <AlertTriangle size={18} />
+                {Object.keys(inventory).filter(key => inventory[key].qty < inventory[key].minLevel).map(key => (
+                  <div key={key} className="notification-item warning" onClick={() => { setCurrentTab('inventory'); setShowNotifications(false); }}>
+                    <span className="notification-icon" style={{ display: 'inline-flex', color: 'var(--warning, #f59e0b)' }}>
+                      <AlertTriangle size={18} />
+                    </span>
+                    <div className="notification-info">
+                      <div className="notification-title">Low Stock: {inventory[key].name}</div>
+                      <div className="notification-text">Current qty is {inventory[key].qty} {inventory[key].unit} (Threshold: {inventory[key].minLevel})</div>
+                    </div>
+                  </div>
+                ))}
+                {/* Live ERPNext Notifications */}
+                {notifications.length > 0 || Object.keys(inventory).filter(key => inventory[key].qty < inventory[key].minLevel).length > 0 ? (
+                  notifications.map(n => (
+                    <div
+                      key={n.name}
+                      className={`notification-item ${n.read ? '' : 'info'}`}
+                      style={{ opacity: n.read ? 0.72 : 1, cursor: 'pointer' }}
+                      onClick={() => { if (!n.read) handleMarkRead(n.name); }}
+                    >
+                      <span className="notification-icon" style={{ display: 'inline-flex', color: n.read ? '#94a3b8' : 'var(--info, #3b82f6)' }}>
+                        <Bell size={16} />
                       </span>
                       <div className="notification-info">
-                        <div className="notification-title">Low Stock: {inventory[key].name}</div>
-                        <div className="notification-text">Current qty is {inventory[key].qty} {inventory[key].unit} (Threshold: {inventory[key].minLevel})</div>
+                        <div className="notification-title" style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                          <span>{n.document_type || n.type || 'Notification'}{n.document_name ? `: ${n.document_name}` : ''}</span>
+                          {!n.read && <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#2563eb', flexShrink: 0, marginTop: '5px' }} />}
+                        </div>
+                        <div className="notification-text">{n.subject}</div>
+                        {n.creation && <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px' }}>{n.creation}</div>}
                       </div>
                     </div>
                   ))
                 ) : (
-                  <div className="notification-item success">
-                    <span className="notification-icon" style={{ display: 'inline-flex', color: 'var(--success, #10b981)' }}>
-                      <CheckCircle2 size={18} />
+                  <div className="notification-item">
+                    <span className="notification-icon" style={{ display: 'inline-flex', color: '#94a3b8' }}>
+                      <Bell size={16} />
                     </span>
                     <div className="notification-info">
-                      <div className="notification-title">Stock Levels Normal</div>
-                      <div className="notification-text">No items are running below reorder levels.</div>
+                      <div className="notification-title">No New Notifications</div>
+                      <div className="notification-text">You are all caught up.</div>
                     </div>
                   </div>
                 )}
-                {/* Recent Support Tickets */}
-                {tickets && tickets.slice(0, 2).map(tkt => (
-                  <div key={tkt.name} className="notification-item info" onClick={() => { setCurrentTab('support'); setShowNotifications(false); }}>
-                    <span className="notification-icon" style={{ display: 'inline-flex', color: 'var(--info, #3b82f6)' }}>
-                      <Headphones size={18} />
-                    </span>
-                    <div className="notification-info">
-                      <div className="notification-title">Support Desk: {tkt.name}</div>
-                      <div className="notification-text">{tkt.subject} (Customer: {tkt.customer})</div>
-                    </div>
-                  </div>
-                ))}
               </div>
             </div>
           )}

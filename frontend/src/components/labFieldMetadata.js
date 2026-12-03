@@ -34,3 +34,41 @@ export function normalizeLabField(field) {
 }
 
 export const isLabSignatureImage = value => typeof value === 'string' && /^(data:image\/(png|jpeg|webp|gif);base64,|\/(private\/)?files\/)/i.test(value);
+
+export const WIDE_CHILD_FIELDTYPES = new Set([
+  'Text', 'Small Text', 'Long Text', 'Text Editor', 'Markdown Editor', 'Code', 'JSON', 'HTML', 'Signature'
+]);
+
+/** Pick up to maxColumns compact fields for child-table summary rows without horizontal overflow. */
+export function getChildSummaryFields(visibleFields = [], maxColumns = 4) {
+  const compact = visibleFields.filter(f => !WIDE_CHILD_FIELDTYPES.has(f.fieldtype));
+  const listView = compact.filter(f => flag(f.in_list_view));
+  if (listView.length >= maxColumns) return listView.slice(0, maxColumns);
+  const picked = [...listView];
+  const seen = new Set(picked.map(f => f.fieldname));
+  for (const field of compact) {
+    if (picked.length >= maxColumns) break;
+    if (!seen.has(field.fieldname)) {
+      picked.push(field);
+      seen.add(field.fieldname);
+    }
+  }
+  return picked.length > 0 ? picked : visibleFields.slice(0, maxColumns);
+}
+
+/** Format a child-row cell value for compact read-only display in the summary grid. */
+export function formatChildCellSummary(field, value, employeeList = [], linkOptionsMap = {}) {
+  if (field.fieldtype === 'Check') return flag(value) ? 'Yes' : 'No';
+  if (field.fieldtype === 'Signature') return value ? 'Signed' : '—';
+  if (value === undefined || value === null || value === '') return '—';
+  if (field.fieldtype === 'Link' && field.options === 'Employee') {
+    const match = (employeeList || []).find(emp => emp.name === value)
+      || (linkOptionsMap?.Employee || []).find(rec => (typeof rec === 'object' ? rec?.name === value : false));
+    if (match && typeof match === 'object') return match.employee_name || match.title || value;
+  }
+  if (field.fieldtype === 'Link' && field.options) {
+    const match = (linkOptionsMap?.[field.options] || []).find(rec => (typeof rec === 'object' ? rec?.name === value : false));
+    if (match && typeof match === 'object') return match.employee_name || match.title || value;
+  }
+  return String(value);
+}

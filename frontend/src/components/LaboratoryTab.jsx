@@ -42,7 +42,10 @@ import { LabMetadataFields, LabFieldControl, LabTableSections } from './LabMetad
 import { getLabTableFields, getLabRowDefaults, normalizeLabField } from './labFieldMetadata';
 import { LabSignatureValue } from './LabSignatureField';
 import { createLabLinkLoader } from './labLinkOptions';
+import { Download } from 'lucide-react';
 import Badge from './ui/Badge';
+import { buildFilterSummary, deduplicateRecords, normalizeRecordDate, exportLogsToCsv } from '../utils/exportLogsCsv';
+import { ALL_LAB_FORM_TEMPLATES, LAB_FORM_TYPE_MAP, MOVED_FROM_LAB_IDS, matchesLabFormTemplate } from './labFormCatalog';
 import { StageStatusBadge, StageAuditCard } from './StageAuditCard';
 
 const loadLabLinkOptions = createLabLinkLoader(frappe);
@@ -229,33 +232,7 @@ export function LabWOSelectorPopup({ workOrders, onSelect, onClose }) {
   );
 }
 
-const LAB_FORM_TYPE_MAP = {
-  form1: 'Form 1 (Micro raw)',
-  form9: 'Form 9 (Chemical)',
-  form11: 'Form 11 (Micro water)',
-  form21: 'Form 21 (Taste/Visual)',
-  form35: 'Form 35: Gold Stone Rum & Cola',
-  form36: 'Form 36 (Bourbon/Cola)',
-  form16: 'Form 16 (Container Loading Inspection)',
-  form105: 'Form 105 (CSD RTD Line Start Sensory Evaluation)',
-  form86: 'Form 86: Incubator Temperature Record',
-  form88: 'Form 88: Weight Check Checklist',
-  form103: 'Form 103 (Silver Log)',
-  form104: 'Form 104 (Seam Checklist Form)',
-  form12: 'Form 12 (Autoclave Record)',
-  form85: 'Form 12 (Autoclave Record)',
-  form13: 'Form 13 (Media Preparation Record)',
-  form64: 'Form 64 (Rinse-Off Test for Raw Materials)',
-  form72: 'Form 72 (Library Sample Record)',
-  form47: 'Form 47 (Traceability of products)',
-  form39: 'Form 39 (Induction)',
-  form83: 'Form 83 (Microbiological Analysis)',
-  form84: 'Form 84 (Sanitation)',
-  form34: 'Form 34: Monitoring',
-  form100: 'Form 100: Production Record Form',
-  form69: 'Form 69: Mock Product Recall',
-  form70: 'Form 70: Recall Review'
-};
+// LAB_FORM_TYPE_MAP imported from ./labFormCatalog
 
 export default function LaboratoryTab({
   laboratoryRecords,
@@ -270,6 +247,7 @@ export default function LaboratoryTab({
   setLabViewMode,
   setActiveLabForm,
   setViewingLabRecord,
+  onRefreshLabRecords = null,
   selectedLabWO,
   setSelectedLabWO,
   workOrders,
@@ -279,6 +257,12 @@ export default function LaboratoryTab({
   const [woOnlyFilter, setWoOnlyFilter] = useState(false);
   const [checklistFilter, setChecklistFilter] = useState('all'); // 'all', 'pending', 'completed'
   const [checklistSearch, setChecklistSearch] = useState('');
+  const [logWOFilter, setLogWOFilter] = useState('All');
+  const [logFromDate, setLogFromDate] = useState('');
+  const [logToDate, setLogToDate] = useState('');
+  const [visibleCount, setVisibleCount] = useState(25);
+  const [serverLimit, setServerLimit] = useState(200);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Active records dynamically scoped to selected Work Order (or all records if none selected)
   const activeRecords = selectedLabWO
@@ -338,37 +322,25 @@ export default function LaboratoryTab({
     setShowWOSelector(false);
   };
 
-  // Records filtered by WO if woOnlyFilter is active
-  const displayedRecords = woOnlyFilter && selectedLabWO
-    ? filteredLabRecords.filter(r => (r.work_order && r.work_order === selectedLabWO.id) || (r.workOrder && r.workOrder === selectedLabWO.id))
-    : filteredLabRecords;
+  const LAB_TEMPLATES = ALL_LAB_FORM_TEMPLATES.filter(t => !MOVED_FROM_LAB_IDS.has(t.id));
+  const MOVED_TEMPLATES = ALL_LAB_FORM_TEMPLATES.filter(t => MOVED_FROM_LAB_IDS.has(t.id));
 
-  const LAB_TEMPLATES = [
-    { id: 'form1', icon: FileText, name: 'Form 1: Raw Materials Micro', desc: 'Microbiological analysis of primary packaging raw materials (Preforms, Closures, BIB bags).' },
-    { id: 'form9', icon: BarChart2, name: 'Form 9: Chemical Test', desc: 'pH, TDS levels check for Raw/Product Water, post-CIP levels, and conductivity calibration.' },
-    { id: 'form11', icon: FlaskConical, name: 'Form 11: Water Micro', desc: 'Cultivate SPC Agar incubation, TCC and E-Coli counts for Silver Ion, BH, and 0.45um Filter.' },
-    { id: 'form21', icon: Eye, name: 'Form 21: Taste & Visual', desc: 'Log 4h/36h/72h taste properties and 5d/10d/30d visual particle shelf-life checks.' },
-    { id: 'form35', icon: Wine, name: 'Form 35: Gold Stone Rum & Cola', desc: 'Tank batch records, ingredients checklist (Ethanol, Rum/Lemon/Cola flavours), Brix mixer %, alcohol test, and pH levels.' },
-    { id: 'form36', icon: Wine, name: 'Form 36: Bourbon Whiskey & Cola', desc: 'Tank batch records, ingredients checklist, Brix % checks, alcohol test, and gas pressure.' },
-    { id: 'form16', icon: Truck, name: 'Form 16: Container Loading Inspection', desc: 'Container loading inspection log, cleanliness, damage, seals, shipping line, and cargo verification.' },
-    { id: 'form105', icon: FlaskConical, name: 'Form 105: CSD RTD Line Start Sensory Evaluation', desc: 'CSD & RTD line start sensory evaluation log, appearance, aroma, taste, carbonation, and overall quality check.' },
-    { id: 'form83', icon: Microscope, name: 'Form 83: Microbiological Analysis', desc: 'Microbiological analysis log sheet for raw materials, water, and finished products.' },
-    { id: 'form84', icon: Sparkles, name: 'Form 84: Sanitation', desc: 'Sanitation check log sheet for equipment, line CIP, and plant cleanliness.' },
-    { id: 'form12', icon: Flame, name: 'Form 12: Autoclave Record', desc: 'Autoclave sterilization log, pressure, temperature, cycle duration, and indicator checks.' },
-    { id: 'form13', icon: FlaskConical, name: 'Form 13: Media Preparation Record', desc: 'Media and culture agar preparation log, lot/batch numbers, sterilization temp, pH checks, and sterility verification.' },
-    { id: 'form64', icon: FlaskConical, name: 'Form 64: Rinse-Off Test for Raw Materials', desc: 'Rinse-off microbiological testing log for preforms, closures, bottles, and raw material contact surfaces.' },
-    { id: 'form72', icon: Package, name: 'Form 72: Library Sample Record', desc: 'Retention library sample log, bottle size, batch codes, storage location, shelf life, and periodic evaluation.' },
-    { id: 'form47', icon: Search, name: 'Form 47: Traceability of products', desc: 'Product batch traceability log, raw material lot numbers, water source batch, line assignment, and dispatch tracking.' },
-    { id: 'form39', icon: FileEdit, name: 'Form 39: Induction', desc: 'Employee, visitor, and contractor site safety & hygiene induction log and verification.' },
-    { id: 'form86', icon: Thermometer, name: 'Form 86: Incubator Temperature Record', desc: 'Record incubator daily temp & check times for Incubator No. 1 and Incubator No. 2.' },
-    { id: 'form88', icon: Scale, name: 'Form 88: Weight Check Checklist', desc: 'Execute and log weight checks for finished products (twice daily frequency).' },
-    { id: 'form103', icon: Radio, name: 'Form 103: Silver Photometer Log', desc: 'Daily photometer readings for Silver Ion (spec >10ppb) and standard calibration tests.' },
-    { id: 'form104', icon: Container, name: 'Form 104: Seam Checklist Form', desc: 'Can seam inspection checklist, cover/body thickness, countersink, overlap %, seam height and visual check.' },
-    { id: 'form34', icon: TrendingUp, name: 'Form 34: Monitoring', desc: 'Monitoring log sheet for quality checks, parameters, and process control points.' },
-    { id: 'form100', icon: Factory, name: 'Form 100: Production Record Form', desc: 'Daily production batch logs, line speeds, shift metrics, and output counts.' },
-    { id: 'form69', icon: Megaphone, name: 'Form 69: Mock Product Recall', desc: 'Mock product recall exercise details, traceability, recovery %, and incident log.' },
-    { id: 'form70', icon: FileEdit, name: 'Form 70: Recall Review', desc: 'Post-recall review meeting findings, root cause, resolution actions, and cost analysis.' }
-  ];
+  // Exclude records belonging to forms moved to Sanitation, Warehouse Forms, Quality Assurance, or HR
+  const isMovedRecord = (r) => MOVED_TEMPLATES.some(t => matchesLabFormTemplate(r, t));
+
+  // Records filtered by WO if woOnlyFilter is active (and excluding forms moved to other tabs)
+  const labOnlyFiltered = deduplicateRecords((filteredLabRecords || []).filter(r => !isMovedRecord(r)));
+  const displayedRecords = labOnlyFiltered.filter(r => {
+    const recWO = (r.work_order || r.workOrder || '').trim();
+    if (!recWO) return false;
+    const recDate = normalizeRecordDate(r);
+    if (woOnlyFilter && selectedLabWO && recWO !== selectedLabWO.id) return false;
+    if (logWOFilter === '__NONE__' && recWO) return false;
+    if (logWOFilter !== 'All' && logWOFilter !== '__NONE__' && recWO !== logWOFilter) return false;
+    if (logFromDate && (!recDate || recDate < logFromDate)) return false;
+    if (logToDate && (!recDate || recDate > logToDate)) return false;
+    return true;
+  });
 
   // Check logs per template for the active scope
   const getLogsForTemplate = (tpl) => {
@@ -527,7 +499,7 @@ export default function LaboratoryTab({
             {microCompliance}%
           </div>
           <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            {selectedLabWO ? `${completedCount} of 22 forms submitted` : 'Target: 100% Absent E-Coli'}
+            {selectedLabWO ? `${completedCount} of ${LAB_TEMPLATES.length} forms submitted` : 'Target: 100% Absent E-Coli'}
           </span>
         </div>
 
@@ -550,7 +522,7 @@ export default function LaboratoryTab({
             <Microscope size={20} />
           </div>
           <div className="metric-value" style={{ fontSize: '13px', fontWeight: '800', margin: '14px 0 10px 0', color: 'var(--accent)' }}>
-            {activeRecords[0] ? activeRecords[0].timestamp.split(' ')[1] || activeRecords[0].timestamp : (selectedLabWO ? 'No logs yet' : 'No entries')}
+            {activeRecords[0] ? (activeRecords[0].timestamp?.split(' ')[1] || activeRecords[0].timestamp || '').split('.')[0] : (selectedLabWO ? 'No logs yet' : 'No entries')}
           </div>
           <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
             {activeRecords[0] ? `Date: ${activeRecords[0].timestamp.split(' ')[0]}` : (selectedLabWO ? `Awaiting logs for ${selectedLabWO.id}` : 'N/A')}
@@ -848,30 +820,132 @@ export default function LaboratoryTab({
               </button>
             )}
           </div>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             <input
               type="text"
               className="form-input"
-              style={{ width: '220px', height: '32px', fontSize: '12px' }}
+              style={{ width: '190px', height: '32px', fontSize: '12px' }}
               placeholder="Search log by Analyst/ID..."
               value={labSearchQuery}
-              onChange={(e) => setLabSearchQuery(e.target.value)}
+              onChange={(e) => { setLabSearchQuery(e.target.value); setLabPage(1); }}
             />
             <select
               className="form-input"
-              style={{ width: '180px', height: '32px', fontSize: '12px' }}
+              style={{ width: '185px', height: '32px', fontSize: '12px' }}
               value={labFilterType}
-              onChange={(e) => setLabFilterType(e.target.value)}
+              onChange={(e) => { setLabFilterType(e.target.value); setLabPage(1); }}
             >
               <option value="All">All Form Types</option>
-              <option value="Form 1 (Micro raw)">Form 1 (Micro raw)</option>
-              <option value="Form 9 (Chemical)">Form 9 (Chemical)</option>
-              <option value="Form 11 (Micro water)">Form 11 (Micro water)</option>
-              <option value="Form 21 (Taste/Visual)">Form 21 (Taste/Visual)</option>
-              <option value="Form 16 (Container Loading Inspection)">Form 16 (Container Loading Inspection)</option>
-              <option value="Form 105 (CSD RTD Line Start Sensory Evaluation)">Form 105 (CSD RTD Line Start Sensory Evaluation)</option>
-              <option value="Form 104 (Seam Checklist Form)">Form 104 (Seam Checklist Form)</option>
+              {LAB_TEMPLATES.map(t => (
+                <option key={t.id} value={t.doctype || t.name}>{t.name}</option>
+              ))}
             </select>
+            <select
+              className="form-input"
+              style={{ width: '175px', height: '32px', fontSize: '12px' }}
+              value={logWOFilter}
+              onChange={(e) => { setLogWOFilter(e.target.value); setLabPage(1); }}
+            >
+              <option value="All">All Work Orders</option>
+              {Array.from(new Set([
+                ...(workOrders || []).map(w => w?.id).filter(Boolean),
+                ...labOnlyFiltered.map(r => r.work_order || r.workOrder).filter(Boolean)
+              ])).sort().map(wo => (
+                <option key={wo} value={wo}>{wo}</option>
+              ))}
+            </select>
+            <input
+              type="date"
+              className="form-input"
+              style={{ width: '130px', height: '32px', fontSize: '12px' }}
+              value={logFromDate}
+              onChange={(e) => { setLogFromDate(e.target.value); setLabPage(1); }}
+              title="From Date"
+            />
+            <input
+              type="date"
+              className="form-input"
+              style={{ width: '130px', height: '32px', fontSize: '12px' }}
+              value={logToDate}
+              onChange={(e) => { setLogToDate(e.target.value); setLabPage(1); }}
+              title="To Date"
+            />
+            {(labSearchQuery || labFilterType !== 'All' || logWOFilter !== 'All' || logFromDate || logToDate) && (
+              <button
+                type="button"
+                className="secondary-btn"
+                style={{ height: '32px', padding: '0 10px', fontSize: '11px' }}
+                onClick={() => {
+                  setLabSearchQuery('');
+                  setLabFilterType('All');
+                  setLogWOFilter('All');
+                  setLogFromDate('');
+                  setLogToDate('');
+                  setLabPage(1);
+                }}
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary-btn"
+              disabled={displayedRecords.length === 0}
+              style={{ height: '32px', padding: '0 12px', fontSize: '11px', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              onClick={async () => {
+                let source = laboratoryRecords || [];
+                if (onRefreshLabRecords) {
+                  const fresh = await onRefreshLabRecords(5000);
+                  if (Array.isArray(fresh) && fresh.length > 0) source = fresh;
+                }
+                const selectedLabTpl = ALL_LAB_FORM_TEMPLATES.find(t => t.id === labFilterType || t.doctype === labFilterType || t.name === labFilterType);
+                const exportRows = deduplicateRecords(source.filter(r => !isMovedRecord(r))).filter(r => {
+                  const q = (labSearchQuery || '').toLowerCase();
+                  const recWO = (r.work_order || r.workOrder || '').trim();
+                  if (!recWO) return false;
+                  const recDate = normalizeRecordDate(r);
+                  if (q) {
+                    const hit = (r.id && r.id.toLowerCase().includes(q)) ||
+                      (r.type && r.type.toLowerCase().includes(q)) ||
+                      (r.analyst && r.analyst.toLowerCase().includes(q));
+                    if (!hit) return false;
+                  }
+                  if (labFilterType !== 'All') {
+                    const mType = r.type === labFilterType || r.doctype === labFilterType || (selectedLabTpl && matchesLabFormTemplate(r, selectedLabTpl));
+                    if (!mType) return false;
+                  }
+                  if (woOnlyFilter && selectedLabWO && recWO !== selectedLabWO.id) return false;
+                  if (logWOFilter === '__NONE__' && recWO) return false;
+                  if (logWOFilter !== 'All' && logWOFilter !== '__NONE__' && recWO !== logWOFilter) return false;
+                  if (logFromDate && (!recDate || recDate < logFromDate)) return false;
+                  if (logToDate && (!recDate || recDate > logToDate)) return false;
+                  return true;
+                });
+                const summary = buildFilterSummary({
+                  search: labSearchQuery,
+                  formType: selectedLabTpl ? selectedLabTpl.name : labFilterType,
+                  workOrder: (woOnlyFilter && selectedLabWO) ? selectedLabWO.id : logWOFilter,
+                  fromDate: logFromDate,
+                  toDate: logToDate
+                });
+                exportLogsToCsv(
+                  exportRows,
+                  'laboratory_qc_logs',
+                  [
+                    { label: 'Log ID', key: 'id' },
+                    { label: 'Work Order', getValue: r => r.work_order || r.workOrder || '' },
+                    { label: 'Form Template', key: 'type' },
+                    { label: 'Analyst', getValue: r => r.analyst || r.tested_by || r.prepared_by || r.operator || '' },
+                    { label: 'Workflow Status', getValue: r => r.workflow_state || r.status || '' },
+                    { label: 'Submitted', getValue: r => String(r.date || r.timestamp || '').split('.')[0] }
+                  ],
+                  summary
+                );
+              }}
+            >
+              <Download size={13} />
+              <span>Export Report</span>
+            </button>
           </div>
         </div>
 
@@ -898,7 +972,7 @@ export default function LaboratoryTab({
                   </tr>
                 </thead>
                 <tbody>
-                  {displayedRecords.slice((labPage - 1) * 20, labPage * 20).map((rec) => {
+                  {displayedRecords.slice(0, visibleCount).map((rec) => {
                     let compliancePass = true;
                     if (rec.type === 'Form 1 (Micro raw)') {
                       compliancePass = rec.sampleRows?.every(row =>
@@ -950,7 +1024,7 @@ export default function LaboratoryTab({
                             {compliancePass ? 'Within Specification' : 'Action Required'}
                           </span>
                         </td>
-                        <td style={{ padding: '10px', color: 'var(--text-muted)' }}>{rec.timestamp}</td>
+                        <td style={{ padding: '10px', color: 'var(--text-muted)' }}>{String(rec.timestamp || '').split('.')[0]}</td>
                         <td style={{ padding: '10px', textAlign: 'center' }}>
                           <button
                             type="button"
@@ -968,27 +1042,34 @@ export default function LaboratoryTab({
               </table>
             </div>
 
-            {/* Pagination controls */}
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', marginTop: '16px' }}>
-              <button
-                type="button"
-                className="secondary-btn"
-                disabled={labPage === 1}
-                onClick={() => setLabPage(prev => Math.max(1, prev - 1))}
-              >
-                ◀ Previous
-              </button>
-              <span style={{ fontSize: '12px', fontWeight: '600' }}>
-                Page {labPage} of {Math.max(1, Math.ceil(displayedRecords.length / 20))}
+            {/* Load More (25 per batch) */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px', flexWrap: 'wrap', gap: '10px' }}>
+              <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                Showing {Math.min(visibleCount, displayedRecords.length)} of {displayedRecords.length} records
               </span>
-              <button
-                type="button"
-                className="secondary-btn"
-                disabled={labPage === Math.max(1, Math.ceil(displayedRecords.length / 20))}
-                onClick={() => setLabPage(prev => Math.min(Math.max(1, Math.ceil(displayedRecords.length / 20)), prev + 1))}
-              >
-                Next ▶
-              </button>
+              {(visibleCount < displayedRecords.length || (laboratoryRecords || []).length >= serverLimit) && (
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  disabled={loadingMore}
+                  onClick={async () => {
+                    const nextVis = visibleCount + 25;
+                    setVisibleCount(nextVis);
+                    if (onRefreshLabRecords && nextVis > serverLimit) {
+                      const nextLim = serverLimit + 200;
+                      setLoadingMore(true);
+                      try {
+                        await onRefreshLabRecords(nextLim);
+                        setServerLimit(nextLim);
+                      } finally {
+                        setLoadingMore(false);
+                      }
+                    }
+                  }}
+                >
+                  {loadingMore ? 'Loading...' : 'Load More (+25)'}
+                </button>
+              )}
             </div>
           </>
         )}

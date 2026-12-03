@@ -18,11 +18,22 @@ import {
 } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { frappe } from '../services/frappe';
+import MovedOperationalFormsSection from '../components/MovedOperationalFormsSection';
+import { HR_FORM_IDS } from '../components/labFormCatalog';
 
 const generateNodeId = () => `role_${Date.now()}`;
 const generateConnectionId = () => `c_${Date.now()}`;
 
-const HRMSModule = () => {
+const HRMSModule = ({
+  laboratoryRecords = [],
+  setActiveLabForm = null,
+  setViewingLabRecord = null,
+  workOrders = [],
+  formPermissions = null,
+  onRefreshLabRecords = null,
+  selectedLabWO = null,
+  setSelectedLabWO = null
+}) => {
   const [activeTab, setActiveTab] = useState('dashboard');
   
   // Data States loaded from localStorage or default mocks
@@ -60,7 +71,7 @@ const HRMSModule = () => {
     localStorage.setItem('fiji_hr_leaves', JSON.stringify(leaves));
   }, [leaves]);
 
-  // Load from ERPNext live mode if connected
+  // Load  live mode if connected
   useEffect(() => {
     const loadLiveEmployees = async () => {
       const conn = frappe.getConnectionSettings();
@@ -83,7 +94,7 @@ const HRMSModule = () => {
             setEmployees(mapped);
           }
         } catch (err) {
-          console.error("Error loading employees from ERPNext:", err);
+          console.error("Error loading employees :", err);
         }
       }
     };
@@ -196,8 +207,8 @@ const HRMSModule = () => {
           newId = response.data.name;
         }
       } catch (err) {
-        console.error("Failed to save employee to ERPNext:", err);
-        setFormError(`Failed to save to ERPNext: ${err.message}`);
+        console.error("Failed to save employee :", err);
+        setFormError(`Failed to save: ${err.message}`);
         return;
       }
     }
@@ -488,6 +499,12 @@ const HRMSModule = () => {
               }}
             >
               Org Chart
+            </button>
+            <button
+              className={`hrms-tab-btn ${activeTab === 'hr-forms' ? 'active' : ''}`}
+              onClick={() => setActiveTab('hr-forms')}
+            >
+              HR Forms
             </button>
           </div>
         </div>
@@ -958,6 +975,22 @@ const HRMSModule = () => {
             )}
           </div>
         </div>
+      )}
+
+      {activeTab === 'hr-forms' && (
+        <MovedOperationalFormsSection
+          title="HR Forms"
+          showWOSelectorBanner={false}
+          formIds={HR_FORM_IDS}
+          laboratoryRecords={laboratoryRecords}
+          setActiveLabForm={setActiveLabForm}
+          setViewingLabRecord={setViewingLabRecord}
+          workOrders={workOrders}
+          formPermissions={formPermissions}
+          onRefreshRecords={onRefreshLabRecords}
+          selectedLabWO={selectedLabWO}
+          setSelectedLabWO={setSelectedLabWO}
+        />
       )}
 
       {/* Onboard Employee Drawer overlay */}

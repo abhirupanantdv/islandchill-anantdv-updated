@@ -139,7 +139,7 @@ export default function WorkOrderStockTransactions({ workOrder, isLiveMode }) {
       {/* Transactions List */}
       {loading && transactions.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)', fontSize: '13px' }}>
-          Loading stock transactions from ERPNext...
+          Loading stock transactions ...
         </div>
       ) : error ? (
         <div style={{

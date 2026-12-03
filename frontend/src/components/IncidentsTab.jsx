@@ -331,7 +331,7 @@ export default function IncidentsTab({
       return;
     }
 
-    // 2. Fetch the source record from ERPNext / local
+    // 2. Fetch the source record  / local
     setLoadingSourceRecord(true);
     let docData = null;
     try {
@@ -1014,7 +1014,7 @@ export default function IncidentsTab({
           <div className="incidents-empty">
             <RefreshCw size={36} className="incidents-spin" color="var(--accent, #f59e0b)" style={{ margin: '0 auto 10px' }} />
             <h3>Loading Plant Incidents...</h3>
-            <p>Fetching real-time records from Frappe ERPNext...</p>
+            <p>Fetching real-time records from Frappe...</p>
           </div>
         ) : (
           <div className="incidents-empty">

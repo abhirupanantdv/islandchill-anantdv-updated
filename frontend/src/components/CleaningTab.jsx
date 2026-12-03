@@ -14,10 +14,21 @@ import {
   Lock,
   User,
   Eye,
-  Loader2
+  Loader2,
+  Search,
+  Download
 } from 'lucide-react';
+import { buildFilterSummary, deduplicateRecords, normalizeRecordDate, exportLogsToCsv } from '../utils/exportLogsCsv';
 import Badge from './ui/Badge';
 import { StageStatusBadge, StageAuditCard } from './StageAuditCard';
+import { LabWOSelectorPopup } from './LaboratoryTab';
+import MovedOperationalFormsSection from './MovedOperationalFormsSection';
+import { ALL_LAB_FORM_TEMPLATES, SANITATION_LAB_FORM_IDS } from './labFormCatalog';
+import { LabChildTable } from './LabMetadataFields';
+import { normalizeLabField } from './labFieldMetadata';
+import { createLabLinkLoader } from './labLinkOptions';
+
+const loadCleaningLinkOptions = createLabLinkLoader(frappe);
 
 const parseSelectOptions = (rawOptions) => {
   if (!rawOptions) return [];
@@ -596,7 +607,7 @@ export function CleaningFormModal({ templateId, onClose, onSubmit, employeeList,
                       No matching employees found
                     </div>
                   ) : (
-                    employeeList.map(emp => (
+                    employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         className="dropdown-item"
@@ -987,7 +998,7 @@ export function CleaningFormModal({ templateId, onClose, onSubmit, employeeList,
                           No matching employees found
                         </div>
                       ) : (
-                        employeeList.map(emp => (
+                        employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                           <div
                             key={emp.name}
                             className="dropdown-item"
@@ -1136,7 +1147,7 @@ export function CleaningFormModal({ templateId, onClose, onSubmit, employeeList,
                 {loadingMeta ? (
                   <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                     <Loader2 size={16} className="spinning" />
-                    <span>Fetching dynamic meta fields from ERPNext DocType "Outside Perimeter Cleaning"...</span>
+                    <span>Fetching dynamic meta fields for "Outside Perimeter Cleaning"...</span>
                   </div>
                 ) : (
                   <>
@@ -1281,7 +1292,7 @@ export function CleaningFormModal({ templateId, onClose, onSubmit, employeeList,
                         const datalistId = `dl_clean_${sKey}`;
 
                         const fetchedOpts = linkOptionsMap[targetDoctype] || [];
-                        const empOpts = (employeeList || []).map(e => `${e.employee_name || e.name} (${e.name})`);
+                        const empOpts = (employeeList || []).filter(e => !e.status || e.status === 'Active').map(e => `${e.employee_name || e.name} (${e.name})`);
                         const combinedOpts = Array.from(new Set([
                           ...empOpts,
                           ...fetchedOpts
@@ -1316,7 +1327,7 @@ export function CleaningFormModal({ templateId, onClose, onSubmit, employeeList,
 
                             {isEmpTarget && showEmployeeDropdown && activeSearchField === sKey && employeeList?.length > 0 && (
                               <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '4px', maxHeight: '150px', overflowY: 'auto', zIndex: 1200, boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
-                                {employeeList.map(emp => {
+                                {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => {
                                   const empVal = `${emp.employee_name || emp.name} (${emp.name})`;
                                   return (
                                     <div
@@ -1355,91 +1366,23 @@ export function CleaningFormModal({ templateId, onClose, onSubmit, employeeList,
                     {/* Dynamic Table Fields (Child Tables) */}
                     {(meta?.fields || []).filter(f => f.fieldtype === 'Table').map(tf => {
                       const childDoctype = tf.options;
-                      const childFields = (childMetas[childDoctype] || []).filter(cf => cf.fieldtype !== 'Section Break' && cf.fieldtype !== 'Column Break' && cf.fieldtype !== 'Fold' && cf.hidden !== 1);
-                      const currentRows = tableData[tf.fieldname] || [];
+                      const childFields = (childMetas[childDoctype] || []).map(normalizeLabField);
 
                       return (
-                        <div key={tf.fieldname} className="form-group" style={{ marginTop: '12px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                            <label className="input-label" style={{ fontWeight: '700', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                              <ClipboardList size={15} />
-                              <span>{tf.label}</span>
-                            </label>
-                            <button type="button" className="secondary-btn" style={{ fontSize: '11px', padding: '4px 8px' }} onClick={() => addTableRow(tf.fieldname, childDoctype)}>
-                              + Add Row
-                            </button>
-                          </div>
-
-                          {currentRows.length === 0 ? (
-                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px', border: '1px dashed var(--border-color)', borderRadius: '6px', textAlign: 'center' }}>
-                              No rows added yet. Click "+ Add Row" above.
-                            </div>
-                          ) : (
-                            <div style={{ overflowX: 'auto' }}>
-                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                                <thead>
-                                  <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                                    {childFields.map(cf => (
-                                      <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                                    ))}
-                                    <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {currentRows.map((row, rIdx) => (
-                                    <tr key={rIdx}>
-                                      {childFields.map(cf => (
-                                        <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                          {cf.fieldtype === 'Select' ? (
-                                            <select
-                                              className="text-input"
-                                              style={{ padding: '4px', fontSize: '11px' }}
-                                              value={row[cf.fieldname] || ''}
-                                              onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                            >
-                                              <option value="">-- Select --</option>
-                                              {parseSelectOptions(cf.options).map(opt => (
-                                                <option key={opt} value={opt}>{opt}</option>
-                                              ))}
-                                            </select>
-                                          ) : cf.fieldtype === 'Link' ? (
-                                            <>
-                                              <input
-                                                type="text"
-                                                list={`dl_clean_tbl_${cf.fieldname}_${rIdx}`}
-                                                className="text-input"
-                                                style={{ padding: '4px', fontSize: '11px' }}
-                                                value={row[cf.fieldname] || ''}
-                                                onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                              />
-                                              <datalist id={`dl_clean_tbl_${cf.fieldname}_${rIdx}`}>
-                                                {(linkOptionsMap[cf.options || 'Employee'] || []).map(opt => (
-                                                  <option key={opt} value={opt} />
-                                                ))}
-                                              </datalist>
-                                            </>
-                                          ) : (
-                                            <input
-                                              type={cf.fieldtype === 'Date' ? 'date' : cf.fieldtype === 'Time' ? 'time' : (cf.fieldtype === 'Datetime' || cf.fieldtype === 'Date Time') ? 'datetime-local' : cf.fieldtype === 'Float' || cf.fieldtype === 'Int' ? 'number' : 'text'}
-                                              className="text-input"
-                                              style={{ padding: '4px', fontSize: '11px' }}
-                                              value={row[cf.fieldname] || ((cf.fieldtype === 'Datetime' || cf.fieldtype === 'Date Time') ? (new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)) : '')}
-                                              onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                            />
-                                          )}
-                                        </td>
-                                      ))}
-                                      <td style={{ padding: '4px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                        <button type="button" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }} onClick={() => removeTableRow(tf.fieldname, rIdx)}>
-                                          <X size={14} />
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          )}
+                        <div key={tf.fieldname} style={{ marginTop: '12px' }}>
+                          <LabChildTable
+                            tableField={tf}
+                            childFields={childFields}
+                            rows={tableData[tf.fieldname] || []}
+                            parentDoc={formData}
+                            onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                            onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                            onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                            linkOptionsMap={linkOptionsMap}
+                            employeeList={employeeList}
+                            loadLinkOptions={loadCleaningLinkOptions}
+                            emptyMessage={'No rows added yet. Click "+ Add Row" above.'}
+                          />
                         </div>
                       );
                     })}
@@ -1515,6 +1458,7 @@ export function CleaningFormModal({ templateId, onClose, onSubmit, employeeList,
           </div>
         </form>
       </div>
+
     </div>
   );
 }
@@ -1831,8 +1775,22 @@ export default function CleaningTab({
   onRefreshCleaningRecords,
   employeeList = [],
   workOrders = [],
-  formPermissions = null
+  formPermissions = null,
+  laboratoryRecords = [],
+  setActiveLabForm = null,
+  setViewingLabRecord = null,
+  onRefreshLabRecords = null,
+  selectedLabWO = null,
+  setSelectedLabWO = null
 }) {
+  const [formCardSearch, setFormCardSearch] = useState('');
+  const [showWOSelector, setShowWOSelector] = useState(false);
+  const [logWOFilter, setLogWOFilter] = useState('All');
+  const [logFromDate, setLogFromDate] = useState('');
+  const [logToDate, setLogToDate] = useState('');
+  const [visibleCount, setVisibleCount] = useState(25);
+  const [serverLimit, setServerLimit] = useState(200);
+  const [loadingMore, setLoadingMore] = useState(false);
   useEffect(() => {
     if (onRefreshCleaningRecords) {
       onRefreshCleaningRecords();
@@ -1848,16 +1806,27 @@ export default function CleaningTab({
       });
   }, []);
 
-  const filtered = cleaningRecords.filter(rec => {
+  const uniqueCleaningRecords = deduplicateRecords(cleaningRecords);
+  const filtered = uniqueCleaningRecords.filter(rec => {
+    const recWO = rec.work_order || rec.workOrder || '';
+    const recDate = normalizeRecordDate(rec);
     const matchesSearch =
-      rec.id.toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
-      rec.type.toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
+      (rec.id || '').toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
+      (rec.type || '').toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
+      recWO.toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
       (rec.cleaner || rec.recorded_by || rec.checked_by || rec.performed_by || '').toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
       (rec.supervisor || '').toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
       (rec.remarks || '').toLowerCase().includes(cleaningSearchQuery.toLowerCase());
 
     const matchesType = cleaningFilterType === 'All' || rec.type === cleaningFilterType;
-    return matchesSearch && matchesType;
+    const matchesWO = logWOFilter === 'All'
+      ? true
+      : logWOFilter === '__NONE__'
+        ? !recWO
+        : recWO === logWOFilter;
+    const matchesFrom = !logFromDate || (recDate && recDate >= logFromDate);
+    const matchesTo = !logToDate || (recDate && recDate <= logToDate);
+    return matchesSearch && matchesType && matchesWO && matchesFrom && matchesTo;
   });
 
   return (
@@ -1874,9 +1843,83 @@ export default function CleaningTab({
             style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', fontSize: '12px', cursor: 'pointer', borderRadius: '6px' }}
           >
             <RefreshCw size={14} />
-            <span>Sync ERPNext Logs</span>
+            <span>Sync</span>
           </button>
         )}
+      </div>
+
+      {showWOSelector && (
+        <LabWOSelectorPopup
+          workOrders={workOrders || []}
+          onSelect={(wo) => {
+            if (setSelectedLabWO) setSelectedLabWO(wo);
+            setShowWOSelector(false);
+          }}
+          onClose={() => setShowWOSelector(false)}
+        />
+      )}
+
+      {/* Work Order Context Banner */}
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: '12px 18px',
+        marginBottom: '20px',
+        borderRadius: '10px',
+        border: '1px solid var(--border-color)',
+        backgroundColor: selectedLabWO ? 'rgba(16, 185, 129, 0.06)' : 'var(--bg-secondary)',
+        borderLeft: selectedLabWO ? '5px solid var(--accent)' : '5px solid var(--border-color)',
+        flexWrap: 'wrap',
+        gap: '12px'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <ClipboardList size={22} />
+          <div>
+            {selectedLabWO ? (
+              <>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '2px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Active Work Order
+                </div>
+                <div style={{ fontSize: '15px', fontWeight: '800', color: 'var(--text-heading)' }}>
+                  {selectedLabWO.id}
+                  <span style={{ fontWeight: '500', color: 'var(--text-muted)', marginLeft: '10px' }}>
+                    — {selectedLabWO.productName || selectedLabWO.product || selectedLabWO.item}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div>
+                <div style={{ fontSize: '14px', fontWeight: '700', color: 'var(--text-heading)' }}>
+                  All Sanitation Forms (No Work Order Selected)
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Select an active Work Order to automatically pre-fill the Work Order field when filling forms.
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          {selectedLabWO && (
+            <button
+              type="button"
+              className="secondary-btn"
+              style={{ padding: '6px 12px', fontSize: '12px', fontWeight: '600', color: 'var(--danger)', borderColor: 'rgba(239,68,68,0.3)' }}
+              onClick={() => setSelectedLabWO && setSelectedLabWO(null)}
+            >
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            className="primary-btn"
+            style={{ padding: '7px 16px', fontSize: '12px', fontWeight: '700' }}
+            onClick={() => setShowWOSelector(true)}
+          >
+            {selectedLabWO ? '⟳ Change Work Order' : '+ Select Work Order'}
+          </button>
+        </div>
       </div>
 
       {/* Quick Metrics */}
@@ -1903,66 +1946,137 @@ export default function CleaningTab({
         </div>
       </div>
 
-      {/* Template Card Grids */}
+      {/* Unified Template Card Grid (Sanitation, Calibration, Form 9, Form 21, Form 34) */}
       <div style={{ marginBottom: '24px' }}>
-        <h3 style={{ fontSize: '14px', fontWeight: '700', marginBottom: '12px', color: 'var(--text-heading)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <ClipboardList size={16} />
-          <span>Select Sanitation or Calibration Form</span>
-        </h3>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '16px' }}>
-          {CLEANING_TEMPLATES.filter(tpl => !formPermissions || !formPermissions[tpl.id] || formPermissions[tpl.id].can_view !== false).map(tpl => (
-            <div
-              key={tpl.id}
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '12px',
-                padding: '16px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: '12px'
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
-                  <Badge
-                    variant="primary"
-                    size="md"
-                    style={{
-                      width: '36px',
-                      height: '36px',
-                      padding: 0,
-                      borderRadius: '8px',
-                      flexShrink: 0
-                    }}
-                  >
-                    <BroomSparklesIcon size={18} />
-                  </Badge>
-                  <h4 style={{ fontSize: '13px', fontWeight: '700', margin: 0, color: 'var(--text-heading)' }}>
-                    {tpl.name}
-                  </h4>
-                </div>
-                <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: 0 }}>{tpl.description}</p>
-              </div>
-              {(!formPermissions || !formPermissions[tpl.id] || formPermissions[tpl.id].can_create !== false) ? (
-                <button
-                  className="primary-btn"
-                  style={{ alignSelf: 'flex-start', fontSize: '11px', padding: '6px 12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                  onClick={() => setActiveCleaningForm(tpl.id)}
-                >
-                  <FileEdit size={13} />
-                  <span>Fill Form</span>
-                </button>
-              ) : (
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '4px 8px', background: 'var(--bg-secondary)', borderRadius: '4px', alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                  <Lock size={12} />
-                  <span>View Only</span>
-                </span>
-              )}
-            </div>
-          ))}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
+          <h3 style={{ fontSize: '14px', fontWeight: '700', margin: 0, color: 'var(--text-heading)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <ClipboardList size={16} />
+            <span>Select Sanitation or Calibration Form</span>
+          </h3>
+          <div style={{ position: 'relative' }}>
+            <Search size={13} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+            <input
+              type="text"
+              className="form-input"
+              style={{ width: '220px', height: '32px', paddingLeft: '28px', paddingRight: formCardSearch ? '26px' : '10px', fontSize: '12px' }}
+              placeholder="Search forms..."
+              value={formCardSearch}
+              onChange={e => setFormCardSearch(e.target.value)}
+              aria-label="Search sanitation forms"
+            />
+            {formCardSearch && (
+              <button
+                type="button"
+                onClick={() => setFormCardSearch('')}
+                style={{
+                  position: 'absolute',
+                  right: '6px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: 'var(--text-muted)',
+                  display: 'flex',
+                  padding: 0
+                }}
+                aria-label="Clear form search"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
         </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '16px' }}>
+          {[
+            ...CLEANING_TEMPLATES.map(tpl => ({ ...tpl, isMovedLab: false })),
+            ...ALL_LAB_FORM_TEMPLATES.filter(t => SANITATION_LAB_FORM_IDS.includes(t.id)).map(t => ({
+              id: t.id,
+              name: t.name,
+              description: t.desc,
+              doctype: t.doctype,
+              icon: t.icon,
+              isMovedLab: true
+            }))
+          ]
+            .filter(tpl => !formPermissions || !formPermissions[tpl.id] || formPermissions[tpl.id].can_view !== false)
+            .filter(tpl => {
+              const q = formCardSearch.trim().toLowerCase();
+              if (!q) return true;
+              return (
+                (tpl.name || '').toLowerCase().includes(q) ||
+                (tpl.id || '').toLowerCase().includes(q) ||
+                (tpl.doctype || '').toLowerCase().includes(q) ||
+                (tpl.description || '').toLowerCase().includes(q)
+              );
+            })
+            .map(tpl => (
+              <div
+                key={tpl.id}
+                style={{
+                  backgroundColor: 'var(--bg-card)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '12px',
+                  padding: '16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: '12px'
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+                    <Badge
+                      variant="primary"
+                      size="md"
+                      style={{
+                        width: '36px',
+                        height: '36px',
+                        padding: 0,
+                        borderRadius: '8px',
+                        flexShrink: 0
+                      }}
+                    >
+                      {tpl.icon ? <tpl.icon size={18} /> : <BroomSparklesIcon size={18} />}
+                    </Badge>
+                    <h4 style={{ fontSize: '13px', fontWeight: '700', margin: 0, color: 'var(--text-heading)' }}>
+                      {tpl.name}
+                    </h4>
+                  </div>
+                  <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: 0 }}>{tpl.description}</p>
+                </div>
+                {(!formPermissions || !formPermissions[tpl.id] || formPermissions[tpl.id].can_create !== false) ? (
+                  <button
+                    className="primary-btn"
+                    style={{ alignSelf: 'flex-start', fontSize: '11px', padding: '6px 12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    onClick={() => tpl.isMovedLab ? (setActiveLabForm && setActiveLabForm(tpl.id)) : setActiveCleaningForm(tpl.id)}
+                  >
+                    <FileEdit size={13} />
+                    <span>Fill Form</span>
+                  </button>
+                ) : (
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '4px 8px', background: 'var(--bg-secondary)', borderRadius: '4px', alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <Lock size={12} />
+                    <span>View Only</span>
+                  </span>
+                )}
+              </div>
+            ))}
+        </div>
+      </div>
+
+      {/* Moved Forms Logs (Form 9, Form 21, Form 34) with Work Order & Date-wise filters */}
+      <div style={{ marginBottom: '24px' }}>
+        <MovedOperationalFormsSection
+          showCards={false}
+          formIds={SANITATION_LAB_FORM_IDS}
+          laboratoryRecords={laboratoryRecords}
+          setActiveLabForm={setActiveLabForm}
+          setViewingLabRecord={setViewingLabRecord}
+          workOrders={workOrders}
+          formPermissions={formPermissions}
+          onRefreshRecords={onRefreshLabRecords}
+        />
       </div>
 
       {/* History Table */}
@@ -1995,6 +2109,108 @@ export default function CleaningTab({
                 <option key={t.id} value={t.doctype}>{t.name}</option>
               ))}
             </select>
+            <select
+              className="text-input"
+              style={{ width: '175px', padding: '6px 10px', fontSize: '11px' }}
+              value={logWOFilter}
+              onChange={e => { setLogWOFilter(e.target.value); setCleaningPage(1); }}
+              aria-label="Filter cleaning logs by Work Order"
+            >
+              <option value="All">All Work Orders</option>
+              <option value="__NONE__">No Work Order</option>
+              {Array.from(new Set([
+                ...(workOrders || []).map(w => w?.id).filter(Boolean),
+                ...uniqueCleaningRecords.map(r => r.work_order || r.workOrder).filter(Boolean)
+              ])).sort().map(wo => (
+                <option key={wo} value={wo}>{wo}</option>
+              ))}
+            </select>
+            <input
+              type="date"
+              className="text-input"
+              style={{ width: '130px', padding: '5px 8px', fontSize: '11px' }}
+              value={logFromDate}
+              onChange={e => { setLogFromDate(e.target.value); setCleaningPage(1); }}
+              title="From Date"
+            />
+            <input
+              type="date"
+              className="text-input"
+              style={{ width: '130px', padding: '5px 8px', fontSize: '11px' }}
+              value={logToDate}
+              onChange={e => { setLogToDate(e.target.value); setCleaningPage(1); }}
+              title="To Date"
+            />
+            {(cleaningSearchQuery || cleaningFilterType !== 'All' || logWOFilter !== 'All' || logFromDate || logToDate) && (
+              <button
+                type="button"
+                className="secondary-btn"
+                style={{ padding: '5px 10px', fontSize: '11px' }}
+                onClick={() => {
+                  setCleaningSearchQuery('');
+                  setCleaningFilterType('All');
+                  setLogWOFilter('All');
+                  setLogFromDate('');
+                  setLogToDate('');
+                  setCleaningPage(1);
+                }}
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary-btn"
+              disabled={filtered.length === 0}
+              style={{ padding: '5px 10px', fontSize: '11px', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+              onClick={async () => {
+                let source = uniqueCleaningRecords;
+                if (onRefreshCleaningRecords) {
+                  const fresh = await onRefreshCleaningRecords(5000);
+                  if (Array.isArray(fresh) && fresh.length > 0) source = deduplicateRecords(fresh);
+                }
+                const exportRows = source.filter(rec => {
+                  const recWO = rec.work_order || rec.workOrder || '';
+                  const recDate = normalizeRecordDate(rec);
+                  const matchesSearch =
+                    (rec.id || '').toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
+                    (rec.type || '').toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
+                    recWO.toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
+                    (rec.cleaner || rec.recorded_by || rec.checked_by || rec.performed_by || '').toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
+                    (rec.supervisor || '').toLowerCase().includes(cleaningSearchQuery.toLowerCase()) ||
+                    (rec.remarks || '').toLowerCase().includes(cleaningSearchQuery.toLowerCase());
+                  const matchesType = cleaningFilterType === 'All' || rec.type === cleaningFilterType;
+                  const matchesWO = logWOFilter === 'All' ? true : logWOFilter === '__NONE__' ? !recWO : recWO === logWOFilter;
+                  const matchesFrom = !logFromDate || (recDate && recDate >= logFromDate);
+                  const matchesTo = !logToDate || (recDate && recDate <= logToDate);
+                  return matchesSearch && matchesType && matchesWO && matchesFrom && matchesTo;
+                });
+                const summary = buildFilterSummary({
+                  search: cleaningSearchQuery,
+                  formType: cleaningFilterType,
+                  workOrder: logWOFilter,
+                  fromDate: logFromDate,
+                  toDate: logToDate
+                });
+                exportLogsToCsv(
+                  exportRows,
+                  'sanitation_qc_logs',
+                  [
+                    { label: 'Record ID', key: 'id' },
+                    { label: 'Form Type', key: 'type' },
+                    { label: 'Work Order', getValue: r => r.work_order || r.workOrder || '' },
+                    { label: 'Operator', getValue: r => resolveEmployeeName(r.operator_name || r.cleaner || r.recorded_by || r.checked_by || r.performed_by, employeeList) },
+                    { label: 'Approval Stage', getValue: r => r.workflow_state || r.status || '' },
+                    { label: 'Status', key: 'status' },
+                    { label: 'Submitted', getValue: r => String(r.posting_date || r.timestamp || '').split('.')[0] }
+                  ],
+                  summary
+                );
+              }}
+            >
+              <Download size={12} />
+              <span>Export Report</span>
+            </button>
           </div>
         </div>
 
@@ -2017,7 +2233,7 @@ export default function CleaningTab({
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.slice((cleaningPage - 1) * 20, cleaningPage * 20).map(rec => {
+                  {filtered.slice(0, visibleCount).map(rec => {
                     const isPass = rec.status === 'Clean' || rec.status === 'Pass' || rec.status === 'Satisfactory' || rec.status === 'Normal';
                     return (
                       <tr key={rec.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
@@ -2066,27 +2282,34 @@ export default function CleaningTab({
               </table>
             </div>
 
-            {/* Pagination */}
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', marginTop: '16px' }}>
-              <button
-                type="button"
-                className="secondary-btn"
-                disabled={cleaningPage === 1}
-                onClick={() => setCleaningPage(prev => Math.max(1, prev - 1))}
-              >
-                ◀ Previous
-              </button>
-              <span style={{ fontSize: '12px', fontWeight: '600' }}>
-                Page {cleaningPage} of {Math.max(1, Math.ceil(filtered.length / 20))}
+            {/* Load More (25 per batch) */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px', flexWrap: 'wrap', gap: '10px' }}>
+              <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                Showing {Math.min(visibleCount, filtered.length)} of {filtered.length} records
               </span>
-              <button
-                type="button"
-                className="secondary-btn"
-                disabled={cleaningPage === Math.max(1, Math.ceil(filtered.length / 20))}
-                onClick={() => setCleaningPage(prev => Math.min(Math.max(1, Math.ceil(filtered.length / 20)), prev + 1))}
-              >
-                Next ▶
-              </button>
+              {(visibleCount < filtered.length || uniqueCleaningRecords.length >= serverLimit) && (
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  disabled={loadingMore}
+                  onClick={async () => {
+                    const nextVis = visibleCount + 25;
+                    setVisibleCount(nextVis);
+                    if (onRefreshCleaningRecords && nextVis > serverLimit) {
+                      const nextLim = serverLimit + 200;
+                      setLoadingMore(true);
+                      try {
+                        await onRefreshCleaningRecords(nextLim);
+                        setServerLimit(nextLim);
+                      } finally {
+                        setLoadingMore(false);
+                      }
+                    }
+                  }}
+                >
+                  {loadingMore ? 'Loading...' : 'Load More (+25)'}
+                </button>
+              )}
             </div>
 
             {/* History Table Footnote & Approval Section */}

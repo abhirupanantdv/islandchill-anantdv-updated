@@ -13,6 +13,7 @@ import {
   FlaskConical,
   Wrench,
   ShieldAlert,
+  ShieldCheck,
   Microscope,
   BroomSparklesIcon,
   BarChart3,
@@ -46,6 +47,7 @@ export default function Sidebar({
     { id: 'work-orders', label: 'Work Orders', icon: ClipboardList },
     { id: 'incidents', label: 'Incidents', icon: TriangleAlert },
     { id: 'inventory', label: 'Stock / Inventory', icon: Package },
+    { id: 'quality-assurance', label: 'Quality Assurance', icon: ShieldCheck },
     { id: 'sales', label: 'Sales Desk', icon: DollarSign },
     { id: 'bom', label: 'BOM Recipes', icon: FlaskConical },
     { id: 'maintenance', label: 'Maintenance', icon: Wrench },
@@ -53,6 +55,7 @@ export default function Sidebar({
     { id: 'laboratory', label: 'Laboratory', icon: Microscope },
     { id: 'cleaning', label: 'Cleaning & Sanitation', icon: BroomSparklesIcon },
     { id: 'reports', label: 'Reports', icon: BarChart3 },
+    { id: 'work-order-reports', label: 'Work Order Reports', icon: BarChart3 },
     { id: 'support', label: 'Support Helpdesk', icon: Headphones },
     { id: 'hr', label: 'Human Resource', icon: Users },
   ];
@@ -62,6 +65,12 @@ export default function Sidebar({
     : navItems.filter(item => {
         if (item.id === 'dashboard') {
           return allowedPages.includes('dashboard') || allowedPages.includes('dashboard-new');
+        }
+        if (item.id === 'quality-assurance') {
+          return allowedPages.includes('quality-assurance') || allowedPages.includes('laboratory');
+        }
+        if (item.id === 'work-order-reports') {
+          return allowedPages.includes('work-order-reports') || allowedPages.includes('reports');
         }
         return allowedPages.includes(item.id);
       });

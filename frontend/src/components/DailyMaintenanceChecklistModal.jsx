@@ -438,7 +438,7 @@ export default function DailyMaintenanceChecklistModal({
                       boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
                     }}
                   >
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         style={{
@@ -511,7 +511,7 @@ export default function DailyMaintenanceChecklistModal({
                       boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
                     }}
                   >
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         style={{

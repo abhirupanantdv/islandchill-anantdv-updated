@@ -2,6 +2,7 @@
  "actions": [],
  "allow_bulk_edit": 1,
  "allow_rename": 1,
+ "autoname": "PR100-.YYYY.-.#####",
  "creation": "2026-09-15 23:45:20.019087",
  "doctype": "DocType",
  "engine": "InnoDB",
@@ -33,18 +34,20 @@
   "lab",
   "water_system",
   "blowing_machine",
+  "column_break_vhbm",
   "labeller",
   "qc",
   "fill_level",
   "warehouse",
   "other_bottle_cans_cap_wastage",
+  "bottle__cans__cap_wastage_section",
   "transportation",
-  "column_break_vhbm",
   "palletizer__in_feed",
   "filler_1",
   "can_under_fill",
   "can_leakage",
   "lid_under_fill",
+  "column_break_sxxq",
   "sample",
   "damaged",
   "lab_test",
@@ -68,7 +71,7 @@
   "ldpe_usage_section",
   "size",
   "mm",
-  "μm_used",
+  "\u03bcm_used",
   "column_break_gixq",
   "wastage",
   "issued",
@@ -167,17 +170,17 @@
   },
   {
    "fieldname": "lpg_start",
-   "fieldtype": "Datetime",
+   "fieldtype": "Data",
    "label": "LPG Start "
   },
   {
    "fieldname": "lpg_stop",
-   "fieldtype": "Datetime",
+   "fieldtype": "Data",
    "label": "LPG Stop"
   },
   {
    "fieldname": "boc_vessel_level_start",
-   "fieldtype": "Datetime",
+   "fieldtype": "Data",
    "label": "BOC Vessel Level Start"
   },
   {
@@ -186,17 +189,17 @@
   },
   {
    "fieldname": "efl_start",
-   "fieldtype": "Datetime",
+   "fieldtype": "Data",
    "label": "EFL Start"
   },
   {
    "fieldname": "efl_stop",
-   "fieldtype": "Datetime",
+   "fieldtype": "Data",
    "label": "EFL Stop"
   },
   {
    "fieldname": "vessel_level_stop",
-   "fieldtype": "Datetime",
+   "fieldtype": "Data",
    "label": "Vessel Level Stop"
   },
   {
@@ -252,7 +255,7 @@
   {
    "fieldname": "other_bottle_cans_cap_wastage",
    "fieldtype": "Data",
-   "label": "Other (Bottle/ Cans/ Cap Wastage)"
+   "label": "Other"
   },
   {
    "fieldname": "transportation",
@@ -311,7 +314,7 @@
   {
    "fieldname": "pre_from",
    "fieldtype": "Data",
-   "label": "Pre-From"
+   "label": "Pre-Form"
   },
   {
    "fieldname": "blownbottle",
@@ -402,9 +405,9 @@
    "label": "mm"
   },
   {
-   "fieldname": "μm_used",
+   "fieldname": "\u03bcm_used",
    "fieldtype": "Data",
-   "label": "μm Used"
+   "label": "\u03bcm Used"
   },
   {
    "fieldname": "column_break_gixq",
@@ -455,7 +458,8 @@
   },
   {
    "fieldname": "section_break_lpmt",
-   "fieldtype": "Section Break"
+   "fieldtype": "Section Break",
+   "label": "Cap / Can Issued"
   },
   {
    "fieldname": "cap",
@@ -517,16 +521,26 @@
    "print_hide": 1,
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "bottle__cans__cap_wastage_section",
+   "fieldtype": "Section Break",
+   "label": "Bottle / CANS / Cap Wastage"
+  },
+  {
+   "fieldname": "column_break_sxxq",
+   "fieldtype": "Column Break"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-10-28 23:33:13.452025",
- "modified_by": "Administrator",
+ "modified": "2026-11-30 21:53:13.357094",
+ "modified_by": "dipankar.s@anantdv.com",
  "module": "Islandchill",
  "name": "Production Record",
+ "naming_rule": "Expression",
  "owner": "devteam@anantdv.com",
  "permissions": [
   {
@@ -546,6 +560,5 @@
  "rows_threshold_for_grid_search": 20,
  "sort_field": "creation",
  "sort_order": "DESC",
- "states": [],
- "autoname": "PR100-.YYYY.-.#####"
+ "states": []
 }

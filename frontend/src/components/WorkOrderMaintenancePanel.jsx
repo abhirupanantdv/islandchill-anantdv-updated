@@ -21,7 +21,7 @@ export default function WorkOrderMaintenancePanel({ wo, isScheduledFuture, revis
     }
     const conn = frappe.getConnectionSettings();
     if (!conn.isLive || !conn.connected) {
-      setError('Connect to ERPNext to view maintenance checklists.');
+      setError('Connect to view maintenance checklists.');
       setLoading(false);
       return;
     }

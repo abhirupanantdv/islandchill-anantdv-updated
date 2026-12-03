@@ -465,7 +465,7 @@ class FrappeService {
         apiSecret: '',
         connected: true,
         user: fullName,
-        role: isAdmin ? 'ERPNext Administrator' : (userRoles[0] || 'Operations User'),
+        role: isAdmin ? 'System Administrator' : (userRoles[0] || 'Operations User'),
         roles: userRoles,
         isAdmin,
         defaultCompany
@@ -566,6 +566,48 @@ class FrappeService {
 
   // Generic Fetch wrapper
   async fetchERP(doctype, options = {}) {
+    return this.fetchERPRecords(doctype, options, true);
+  }
+
+  // Fetch records using the current user's Frappe permissions.
+  async fetchERPWithPermissions(doctype, options = {}) {
+    return this.fetchERPRecords(doctype, options, false);
+  }
+
+  async fetchERPDocWithPermissions(doctype, docname) {
+    if (!this.connection.isLive) return null;
+
+    const baseUrl = this.resolveUrl(this.connection.url);
+    const headers = {
+      Accept: 'application/json',
+      'Content-Type': 'application/json'
+    };
+    const auth = this.getAuthHeader();
+    if (auth) headers.Authorization = auth;
+
+    const response = await fetch(
+      `${baseUrl}/api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(docname)}`,
+      { method: 'GET', headers, credentials: 'include' }
+    );
+
+    if (!response.ok) {
+      let message = `ERPNext API Error: ${response.statusText}`;
+      try {
+        const errData = await response.json();
+        message = errData.exception || errData.message || errData._server_messages || message;
+      } catch { }
+      const cleaned = this.cleanFrappeError(message);
+      if (this.isSessionExpiredError(response.status, message)) {
+        this.triggerSessionExpired(cleaned);
+      }
+      throw new Error(cleaned);
+    }
+
+    const result = await response.json();
+    return result.data;
+  }
+
+  async fetchERPRecords(doctype, options = {}, ignorePermissions = false) {
     if (!this.connection.isLive) return null;
 
     const { url } = this.connection;
@@ -583,7 +625,7 @@ class FrappeService {
     if (options.limit) queryParams += `&limit_page_length=${options.limit}`;
     if (options.start) queryParams += `&limit_start=${options.start}`;
     if (options.order_by) queryParams += `&order_by=${options.order_by}`;
-    queryParams += `&ignore_permissions=true`;
+    if (ignorePermissions) queryParams += `&ignore_permissions=true`;
 
     const fetchUrl = `${baseUrl}/api/resource/${encodeURIComponent(doctype)}?${queryParams.substring(1)}`;
 
@@ -723,7 +765,7 @@ class FrappeService {
         }
         return [];
       } catch (e) {
-        console.error('Failed to fetch Work Orders from ERPNext:', e);
+        console.error('Failed to fetch Work Orders :', e);
         throw e;
       }
     }
@@ -755,7 +797,7 @@ class FrappeService {
           return Number(res.message || 0);
         }
       } catch (e) {
-        console.error('Failed to fetch Work Orders count from ERPNext:', e);
+        console.error('Failed to fetch Work Orders count :', e);
       }
     }
     return 0;
@@ -1217,7 +1259,7 @@ class FrappeService {
         (a.name || a.code).localeCompare(b.name || b.code)
       );
     } catch (e) {
-      console.error('Failed to fetch manufacturable items from ERPNext:', e);
+      console.error('Failed to fetch manufacturable items :', e);
       return [];
     }
   }
@@ -1314,7 +1356,7 @@ class FrappeService {
 
         return [];
       } catch (e) {
-        console.error('Failed to fetch Finished Goods from ERPNext:', e);
+        console.error('Failed to fetch Finished Goods :', e);
         return [];
       }
     }
@@ -1331,7 +1373,7 @@ class FrappeService {
         const res = await this.callIslandChillMethod('get_boms_for_item', { item_code: itemCode, limit });
         return res || [];
       } catch (e) {
-        console.error(`Failed to fetch BOMs for ${itemCode} from ERPNext:`, e);
+        console.error(`Failed to fetch BOMs for ${itemCode} :`, e);
         return [];
       }
     }
@@ -1440,7 +1482,7 @@ class FrappeService {
 
       return { success: true };
     } catch (e) {
-      console.error('Failed to sync Job Card to ERPNext:', e);
+      console.error('Failed to sync Job Card :', e);
       return { success: false, error: e.message };
     }
   }
@@ -1585,7 +1627,7 @@ class FrappeService {
         const res = await this.callIslandChillMethod('get_employees_list', { search_term: searchQuery, limit });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Employees from ERPNext:', e);
+        console.error('Failed to fetch Employees :', e);
         return [];
       }
     }
@@ -1610,6 +1652,41 @@ class FrappeService {
     return mockEmployees.slice(0, limit);
   }
 
+  async getMesNotifications(limit = 15) {
+    if (this.connection.isLive) {
+      try {
+        const res = await this.callIslandChillMethod('get_mes_notifications', { limit });
+        if (res && Array.isArray(res.notifications)) return res;
+      } catch (e) {
+        console.error('Failed to fetch notifications:', e);
+      }
+    }
+    return { notifications: [], unread_count: 0 };
+  }
+
+  async markMesNotificationRead(name = null) {
+    if (this.connection.isLive) {
+      try {
+        return await this.callIslandChillMethod('mark_mes_notification_read', name ? { name } : {});
+      } catch (e) {
+        console.error('Failed to mark notification read:', e);
+      }
+    }
+    return { ok: false };
+  }
+
+  async getSystemTimezone() {
+    if (this.connection.isLive) {
+      try {
+        const tz = await this.callIslandChillMethod('get_system_timezone');
+        if (tz && typeof tz === 'string') return tz;
+      } catch (e) {
+        console.error('Failed to fetch System Timezone:', e);
+      }
+    }
+    return 'Pacific/Fiji';
+  }
+
   // Fetch BOMs (Paginated, optional FG warehouse for stock balance)
   async getBOMs(limit = 100, start = 0, fgWarehouse = '') {
     if (this.connection.isLive) {
@@ -1617,7 +1694,7 @@ class FrappeService {
         const res = await this.callIslandChillMethod('get_all_boms_list', { limit, start, fg_warehouse: fgWarehouse });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch BOMs from ERPNext:', e);
+        console.error('Failed to fetch BOMs :', e);
         return [];
       }
     }
@@ -1706,7 +1783,7 @@ class FrappeService {
         const res = await this.callIslandChillMethod('get_all_inventory_items', params);
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Items from ERPNext:', e);
+        console.error('Failed to fetch Items :', e);
         return [];
       }
     }
@@ -1721,7 +1798,7 @@ class FrappeService {
         const res = await this.callIslandChillMethod('get_bin_quantities', { item_codes: itemCodes });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Bin quantities from ERPNext:', e);
+        console.error('Failed to fetch Bin quantities :', e);
         return [];
       }
     }
@@ -1766,7 +1843,7 @@ class FrappeService {
         }
         return [];
       } catch (e) {
-        console.error('Failed to fetch Daily Preventative Maintenance Schedules from ERPNext:', e);
+        console.error('Failed to fetch Daily Preventative Maintenance Schedules :', e);
         return [];
       }
     }
@@ -1912,7 +1989,7 @@ class FrappeService {
         const res = await response.json();
         return res.message || res;
       } catch (e) {
-        console.error('Failed to fetch Maintenance Templates from ERPNext:', e);
+        console.error('Failed to fetch Maintenance Templates :', e);
         throw e;
       }
     }
@@ -1987,7 +2064,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Sales Invoices from ERPNext:', e);
+        console.error('Failed to fetch Sales Invoices :', e);
         throw e;
       }
     }
@@ -2107,7 +2184,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Delivery Notes from ERPNext:', e);
+        console.error('Failed to fetch Delivery Notes :', e);
         throw e;
       }
     }
@@ -2209,7 +2286,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Customers from ERPNext:', e);
+        console.error('Failed to fetch Customers :', e);
         return [];
       }
     }
@@ -2241,7 +2318,7 @@ class FrappeService {
         });
         return res ? res.map(i => ({ code: i.item_code, name: i.item_name, unit: i.stock_uom })) : [];
       } catch (e) {
-        console.error('Failed to fetch Items search from ERPNext:', e);
+        console.error('Failed to fetch Items search :', e);
         return [];
       }
     }
@@ -2273,7 +2350,7 @@ class FrappeService {
           return Number(res[0].price_list_rate || 0);
         }
       } catch (e) {
-        console.warn(`Failed to fetch price list rate for ${itemCode} from ERPNext:`, e);
+        console.warn(`Failed to fetch price list rate for ${itemCode} :`, e);
       }
     }
     // Mock prices
@@ -2298,7 +2375,7 @@ class FrappeService {
         }
         return warehouses;
       } catch (e) {
-        console.error('Failed to fetch Warehouses from ERPNext:', e);
+        console.error('Failed to fetch Warehouses :', e);
         return [];
       }
     }
@@ -2461,7 +2538,7 @@ class FrappeService {
         const response2 = await this.makeRequest('POST', doctype, '', { ...payload, docstatus: 1 });
         return { success: true, name: response2?.data?.name || response2?.name || response2?.id };
       } catch (e2) {
-        console.error(`Failed to save "${doctype}" to ERPNext:`, e2);
+        console.error(`Failed to save "${doctype}" :`, e2);
         throw e;
       }
     }
@@ -2482,7 +2559,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Incubator Test Type from ERPNext:', e);
+        console.error('Failed to fetch Incubator Test Type :', e);
         return [];
       }
     }
@@ -2509,7 +2586,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Sample List from ERPNext:', e);
+        console.error('Failed to fetch Sample List :', e);
         return [];
       }
     }
@@ -2536,7 +2613,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Taste Result Time from ERPNext:', e);
+        console.error('Failed to fetch Taste Result Time :', e);
         return [];
       }
     }
@@ -2553,7 +2630,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Visual Inspection Day from ERPNext:', e);
+        console.error('Failed to fetch Visual Inspection Day :', e);
         return [];
       }
     }
@@ -2683,7 +2760,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Toilet Cleaning purpose from ERPNext:', e);
+        console.error('Failed to fetch Toilet Cleaning purpose :', e);
         return [];
       }
     }
@@ -2715,7 +2792,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Dining Room Cleaning Purpose from ERPNext:', e);
+        console.error('Failed to fetch Dining Room Cleaning Purpose :', e);
         return [];
       }
     }
@@ -2742,7 +2819,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Factory Floor Cleaning Purpose from ERPNext:', e);
+        console.error('Failed to fetch Factory Floor Cleaning Purpose :', e);
         return [];
       }
     }
@@ -2769,7 +2846,7 @@ class FrappeService {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Lab and Office Cleaning Purpose from ERPNext:', e);
+        console.error('Failed to fetch Lab and Office Cleaning Purpose :', e);
         return [];
       }
     }
@@ -2804,7 +2881,7 @@ async getEquipmentList(params = {}) {
 
       return res || [];
     } catch (e) {
-      console.error('Failed to fetch Equipment List from ERPNext:', e);
+      console.error('Failed to fetch Equipment List :', e);
       return [];
     }
   }
@@ -2826,7 +2903,7 @@ async getEquipmentList(params = {}) {
   //       });
   //       return res || [];
   //     } catch (e) {
-  //       console.error('Failed to fetch Equipment List from ERPNext:', e);
+  //       console.error('Failed to fetch Equipment List :', e);
   //       return [];
   //     }
   //   }
@@ -2849,7 +2926,7 @@ async getEquipmentList(params = {}) {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Chemical Test from ERPNext:', e);
+        console.error('Failed to fetch Chemical Test :', e);
         return [];
       }
     }
@@ -2866,7 +2943,7 @@ async getEquipmentList(params = {}) {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch CIP Chemical from ERPNext:', e);
+        console.error('Failed to fetch CIP Chemical :', e);
         return [];
       }
     }
@@ -2901,7 +2978,7 @@ async getEquipmentList(params = {}) {
         });
         return res || [];
       } catch (e) {
-        console.error(`Failed to fetch ${doctype} from ERPNext:`, e);
+        console.error(`Failed to fetch ${doctype} :`, e);
         throw e;
       }
     }
@@ -2920,7 +2997,7 @@ async getEquipmentList(params = {}) {
         });
         return res || [];
       } catch (e) {
-        console.error('Failed to fetch Cleaning and Sanitation Form from ERPNext:', e);
+        console.error('Failed to fetch Cleaning and Sanitation Form :', e);
         throw e;
       }
     }
@@ -2979,7 +3056,7 @@ async getEquipmentList(params = {}) {
         const fallback = await this.fetchERP('Form number configuration', { fields: ['*'], limit: 200 });
         if (Array.isArray(fallback) && fallback.length > 0) return fallback;
       } catch (e) {
-        console.warn('Could not fetch Form number configuration from ERPNext:', e);
+        console.warn('Could not fetch Form number configuration :', e);
       }
     }
     return [];
@@ -3011,7 +3088,7 @@ async getEquipmentList(params = {}) {
         await this.makeRequest('DELETE', doctype, name);
         return { success: true };
       } catch (e) {
-        console.error(`Failed to delete ${doctype} from ERPNext:`, e);
+        console.error(`Failed to delete ${doctype} :`, e);
         throw e;
       }
     }
@@ -3040,11 +3117,17 @@ async getEquipmentList(params = {}) {
   }
 
   // Fetch all Cleaning & Sanitation records dynamically across all configured cleaning DocTypes
-  async fetchAllCleaningRecords() {
+  async fetchAllCleaningRecords(limit = 200) {
     try {
-      const res = await this.callIslandChillMethod('get_all_cleaning_records');
+      const res = await this.callIslandChillMethod('get_all_cleaning_records', { limit });
       if (res && Array.isArray(res)) {
-        return res;
+        const seen = new Set();
+        return res.filter(r => {
+          const k = `${r.id || r.name}::${r.doctype || r.type || ''}`;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
       }
     } catch (e) {
       console.warn('Backend RPC get_all_cleaning_records failed, falling back to fetchERP:', e);
@@ -3064,7 +3147,7 @@ async getEquipmentList(params = {}) {
 
     try {
       const results = await Promise.allSettled(
-        doctypes.map(dt => this.fetchERP(dt, { fields: ['*'], limit: 100, order_by: 'creation desc' }))
+        doctypes.map(dt => this.fetchERP(dt, { fields: ['*'], limit, order_by: 'creation desc' }))
       );
 
       const allRecords = [];
@@ -3113,16 +3196,22 @@ async getEquipmentList(params = {}) {
         }
       });
 
-      allRecords.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-      return allRecords;
+      const seenMap = new Map();
+      for (const rec of allRecords) {
+        const k = `${rec.id || rec.name}::${rec.doctype || rec.type || ''}`;
+        if (!seenMap.has(k)) seenMap.set(k, rec);
+      }
+      const deduped = Array.from(seenMap.values());
+      deduped.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+      return deduped;
     } catch (e) {
-      console.error('Failed to fetch all cleaning records from ERPNext:', e);
+      console.error('Failed to fetch all cleaning records :', e);
       return [];
     }
   }
 
   // Fetch all Laboratory QA records dynamically across all configured Lab DocTypes
-  async fetchAllLaboratoryRecords() {
+  async fetchAllLaboratoryRecords(limit = 200) {
     let doctypes = await this.getConfiguredDoctypes('laboratory');
     if (!doctypes || doctypes.length === 0) {
       try {
@@ -3137,7 +3226,7 @@ async getEquipmentList(params = {}) {
 
     try {
       const results = await Promise.allSettled(
-        doctypes.map(dt => this.fetchERP(dt, { fields: ['*'], limit: 100, order_by: 'creation desc' }))
+        doctypes.map(dt => this.fetchERP(dt, { fields: ['*'], limit, order_by: 'creation desc' }))
       );
 
       const allRecords = [];
@@ -3169,16 +3258,22 @@ async getEquipmentList(params = {}) {
         }
       });
 
-      allRecords.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-      return allRecords;
+      const seenMap = new Map();
+      for (const rec of allRecords) {
+        const k = `${rec.id || rec.name}::${rec.doctype || rec.type || ''}`;
+        if (!seenMap.has(k)) seenMap.set(k, rec);
+      }
+      const deduped = Array.from(seenMap.values());
+      deduped.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+      return deduped;
     } catch (e) {
-      console.error('Failed to fetch all laboratory records from ERPNext:', e);
+      console.error('Failed to fetch all laboratory records :', e);
       return [];
     }
   }
 
   // Fetch all Health, Safety & Environment records dynamically across all configured Safety DocTypes
-  async fetchAllSafetyRecords() {
+  async fetchAllSafetyRecords(limit = 200) {
     let doctypes = await this.getConfiguredDoctypes('safety');
     if (!doctypes || doctypes.length === 0) {
       try {
@@ -3193,7 +3288,7 @@ async getEquipmentList(params = {}) {
 
     try {
       const results = await Promise.allSettled(
-        doctypes.map(dt => this.fetchERP(dt, { fields: ['*'], limit: 100, order_by: 'creation desc' }))
+        doctypes.map(dt => this.fetchERP(dt, { fields: ['*'], limit, order_by: 'creation desc' }))
       );
 
       const allRecords = [];
@@ -3226,10 +3321,16 @@ async getEquipmentList(params = {}) {
         }
       });
 
-      allRecords.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-      return allRecords;
+      const seenMap = new Map();
+      for (const rec of allRecords) {
+        const k = `${rec.id || rec.name}::${rec.doctype || rec.type || ''}`;
+        if (!seenMap.has(k)) seenMap.set(k, rec);
+      }
+      const deduped = Array.from(seenMap.values());
+      deduped.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+      return deduped;
     } catch (e) {
-      console.error('Failed to fetch all safety records from ERPNext:', e);
+      console.error('Failed to fetch all safety records :', e);
       return [];
     }
   }
@@ -3378,7 +3479,7 @@ async getEquipmentList(params = {}) {
         });
         return res || [];
       } catch (err) {
-        console.error('[FrappeService] Failed to fetch Plant Incident from ERPNext:', err);
+        console.error('[FrappeService] Failed to fetch Plant Incident :', err);
         throw err;
       }
     }

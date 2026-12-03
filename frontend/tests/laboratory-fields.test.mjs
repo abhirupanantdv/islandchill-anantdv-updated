@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, watch: { ignored: ['**'] } }, appType: 'custom' });
 after(() => server.close());
-const { LabMetadataFields, LabFieldControl, LabTableSections } = await server.ssrLoadModule('/src/components/LabMetadataFields.jsx');
+const { LabMetadataFields, LabFieldControl, LabTableSections, LabChildTable } = await server.ssrLoadModule('/src/components/LabMetadataFields.jsx');
 const render = (Component, props) => renderToStaticMarkup(React.createElement(Component, props));
 const noop = () => {};
 
@@ -194,4 +194,120 @@ test('checked_by and verified_by include available Employees even when generic L
     assert.match(html, /Sam/);
     assert.ok(!html.includes('type="search"'));
   }
+});
+
+test('getChildSummaryFields caps summary columns at 4 and skips wide text/signature blocks', async () => {
+  const { getChildSummaryFields } = await import('../src/components/labFieldMetadata.js');
+  const fields = [
+    { fieldname: 'comment', label: 'Comment', fieldtype: 'Small Text', in_list_view: 1 },
+    { fieldname: 'production_date', label: 'Production Date', fieldtype: 'Date', in_list_view: 1 },
+    { fieldname: 'product_name', label: 'Product Name', fieldtype: 'Data', in_list_view: 1 },
+    { fieldname: 'tested_by', label: 'Tested By', fieldtype: 'Link', options: 'Employee', in_list_view: 1 },
+    { fieldname: 'taste', label: 'Taste', fieldtype: 'Select', in_list_view: 1 },
+    { fieldname: 'brix', label: 'Brix', fieldtype: 'Data', in_list_view: 1 },
+  ];
+  assert.deepEqual(
+    getChildSummaryFields(fields, 4).map(f => f.fieldname),
+    ['production_date', 'product_name', 'tested_by', 'taste']
+  );
+});
+
+test('formatChildCellSummary resolves Employee labels, Check booleans, and empty placeholders', async () => {
+  const { formatChildCellSummary } = await import('../src/components/labFieldMetadata.js');
+  const employees = [{ name: 'EMP-007', employee_name: 'Sam' }];
+  assert.equal(formatChildCellSummary({ fieldname: 'tested_by', fieldtype: 'Link', options: 'Employee' }, 'EMP-007', employees), 'Sam');
+  assert.equal(formatChildCellSummary({ fieldname: 'ok', fieldtype: 'Check' }, 1), 'Yes');
+  assert.equal(formatChildCellSummary({ fieldname: 'ok', fieldtype: 'Check' }, 0), 'No');
+  assert.equal(formatChildCellSummary({ fieldname: 'note', fieldtype: 'Data' }, ''), '—');
+});
+
+test('LabChildTable renders compact summary grid with expandable row form instead of horizontal table', () => {
+  const childFields = [
+    { fieldname: 'production_date', label: 'Production Date', fieldtype: 'Date', in_list_view: 1 },
+    { fieldname: 'product_name', label: 'Product Name', fieldtype: 'Data', in_list_view: 1 },
+    { fieldname: 'tested_by', label: 'Tested By', fieldtype: 'Link', options: 'Employee', in_list_view: 1 },
+    { fieldname: 'taste', label: 'Taste', fieldtype: 'Select', options: 'WI\nJI', in_list_view: 1 },
+    { fieldname: 'brix', label: 'Brix Level', fieldtype: 'Data' },
+    { fieldname: 'comment', label: 'Comment', fieldtype: 'Small Text' },
+  ];
+  const html = render(LabChildTable, {
+    tableField: { fieldname: 'sensory_results', label: 'Sensory Results', fieldtype: 'Table' },
+    childFields,
+    rows: [
+      { production_date: '2026-12-01', product_name: 'Island Chill 600ml', tested_by: 'EMP-007', taste: 'WI', brix: '10.5', comment: 'Good' },
+      { production_date: '2026-12-01', product_name: 'US Cola 500ml', tested_by: '', taste: 'JI', brix: '11.0', comment: '' },
+    ],
+    employeeList: [{ name: 'EMP-007', employee_name: 'Sam' }],
+    onAddRow: noop,
+    onRemoveRow: noop,
+    onRowChange: noop,
+  });
+
+  // No horizontal <table overflow wrapper; uses compact summary + expandable Frappe-style row form
+  assert.ok(!html.includes('<table'));
+  assert.ok(!html.includes('overflow-x:auto'));
+  assert.match(html, /2 rows/);
+  assert.match(html, /Expand All/);
+  assert.match(html, /Editing Row #1/);
+  // Summary displays Employee display name for EMP-007 and second row summary
+  assert.match(html, /Sam/);
+  assert.match(html, /US Cola 500ml/);
+  // Expanded Row #1 form renders non-summary fields like Brix Level and Comment without horizontal scroll
+  assert.match(html, /Brix Level/);
+  assert.match(html, /Comment/);
+});
+
+test('LabChildTable respects parent table read_only flag and supports compact inline grid for 3 or fewer simple fields', () => {
+  const simpleFields = [
+    { fieldname: 'sample', label: 'Sample', fieldtype: 'Data' },
+    { fieldname: 'tcc', label: 'TCC', fieldtype: 'Data' },
+    { fieldname: 'e_coli', label: 'E. coli', fieldtype: 'Data' },
+  ];
+  const html = render(LabChildTable, {
+    tableField: { fieldname: 'samples', label: 'Samples', fieldtype: 'Table', read_only: 1 },
+    childFields: simpleFields,
+    rows: [{ sample: 'Water 1', tcc: 'Absent', e_coli: 'Absent' }],
+    onAddRow: noop,
+    onRemoveRow: noop,
+    onRowChange: noop,
+  });
+  assert.ok(!html.includes('Expand All'));
+  assert.match(html, /value="Water 1"/);
+  assert.match(html, /disabled/);
+});
+
+test('LabMetadataFields propagates parentDoc to Dynamic Link fields inside child row forms', () => {
+  const html = render(LabMetadataFields, {
+    fields: [{ fieldname: 'ref_item', label: 'Reference Item', fieldtype: 'Dynamic Link', options: 'reference_type' }],
+    formData: { ref_item: 'ITEM-42' },
+    parentDoc: { reference_type: 'Item' },
+    onChange: noop,
+    linkOptionsMap: { Item: ['ITEM-42'] },
+  });
+  assert.match(html, /value="ITEM-42" selected/);
+});
+
+test('LabChildTable omits add and delete controls when allowAdd and allowRemove are false', () => {
+  const fields = [
+    { fieldname: 'date', label: 'Date', fieldtype: 'Date', in_list_view: 1 },
+    { fieldname: 'checkedBy', label: 'Checked By', fieldtype: 'Link', options: 'Employee', in_list_view: 1 },
+    { fieldname: 'verifiedBy', label: 'Verified By', fieldtype: 'Link', options: 'Employee', in_list_view: 1 },
+    { fieldname: 'productDesc', label: 'Product Description', fieldtype: 'Data', in_list_view: 1 },
+    { fieldname: 'weight1', label: 'Weight 1', fieldtype: 'Float' },
+  ];
+  const html = render(LabChildTable, {
+    tableField: { fieldname: 'weight_checks', label: 'Weight Check Slots', fieldtype: 'Table' },
+    childFields: fields,
+    rows: [{ date: '2026-12-01', checkedBy: 'EMP-007', verifiedBy: '', productDesc: 'Water', weight1: '600' }],
+    employeeList: [{ name: 'EMP-007', employee_name: 'Sam' }],
+    onAddRow: noop,
+    onRemoveRow: noop,
+    onRowChange: noop,
+    allowAdd: false,
+    allowRemove: false,
+  });
+  assert.ok(!html.includes('+ Add Row'));
+  assert.ok(!html.includes('Remove row'));
+  assert.match(html, /Weight Check Slots/);
+  assert.match(html, /Sam/);
 });

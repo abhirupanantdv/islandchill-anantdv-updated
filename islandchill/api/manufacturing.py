@@ -832,13 +832,14 @@ def finish_work_order(work_order, qty=None, process_loss_qty=None, scrap_items=N
 
 
 @frappe.whitelist()
-def get_all_cleaning_records():
+def get_all_cleaning_records(limit=200):
     from islandchill.api.permissions import get_configured_form_doctypes
+    limit = frappe.utils.cint(limit)
     doctypes = get_configured_form_doctypes(category="cleaning") or []
     all_records = []
     for dt in doctypes:
         if frappe.db.exists("DocType", dt):
-            records = frappe.get_all(dt, fields=["*"], order_by="creation desc", limit=200, ignore_permissions=True)
+            records = frappe.get_all(dt, fields=["*"], order_by="creation desc", limit=limit or 0, ignore_permissions=True)
             for r in records:
                 status = r.get("sanitation_result") or r.get("status")
                 if not status and dt == "Balance Check or Callibration":
@@ -2453,17 +2454,26 @@ def get_warehouses_list(company=None):
 
 @frappe.whitelist(allow_guest=True)
 def get_employees_list(search_term=None, limit=50):
-    """Return employees ignoring permissions."""
-    filters = []
+    """Return active/enabled employees ignoring permissions."""
+    filters = [["status", "=", "Active"]]
+    or_filters = None
     if search_term:
-        filters.append(["employee_name", "like", f"%{search_term}%"])
+        term = re.sub(r"\s*\([^)]*\)\s*$", "", str(search_term)).strip() or str(search_term).strip()
+        or_filters = [["name", "like", f"%{term}%"], ["employee_name", "like", f"%{term}%"]]
     return frappe.get_all(
         "Employee",
         fields=["name", "employee_name", "gender", "designation", "status", "department"],
         filters=filters,
+        or_filters=or_filters,
         limit_page_length=frappe.utils.cint(limit) or 50,
         ignore_permissions=True
     )
+
+
+@frappe.whitelist(allow_guest=True)
+def get_system_timezone():
+    """Return ERPNext System Settings time_zone so frontend dates match server time."""
+    return frappe.db.get_single_value("System Settings", "time_zone") or "Pacific/Fiji"
 
 
 @frappe.whitelist(allow_guest=True)
@@ -2833,3 +2843,47 @@ def get_doctype_meta(doctype):
     doc_dict = meta.as_dict()
     doc_dict["fields"] = [f.as_dict() for f in meta.fields]
     return doc_dict
+
+
+@frappe.whitelist()
+def get_mes_notifications(limit=15):
+    """Return real ERPNext Notification Log entries for the current logged-in user."""
+    user = frappe.session.user
+    if not user or user == "Guest":
+        return {"notifications": [], "unread_count": 0}
+    rows = frappe.get_all(
+        "Notification Log",
+        filters={"for_user": user},
+        fields=["name", "subject", "type", "read", "creation", "document_type", "document_name"],
+        order_by="creation desc",
+        limit_page_length=frappe.utils.cint(limit) or 15,
+        ignore_permissions=True,
+    )
+    unread_count = frappe.db.count("Notification Log", {"for_user": user, "read": 0})
+    cleaned = []
+    for r in rows:
+        subj = re.sub(r"<[^>]+>", "", str(r.get("subject") or "")).strip()
+        cleaned.append({
+            "name": r.get("name"),
+            "subject": subj,
+            "type": r.get("type") or "Alert",
+            "read": int(r.get("read") or 0),
+            "creation": str(r.get("creation") or "")[:16],
+            "document_type": r.get("document_type") or "",
+            "document_name": r.get("document_name") or "",
+        })
+    return {"notifications": cleaned, "unread_count": unread_count}
+
+
+@frappe.whitelist()
+def mark_mes_notification_read(name=None):
+    """Mark one or all Notification Log entries for the current user as read."""
+    user = frappe.session.user
+    if not user or user == "Guest":
+        return {"ok": False}
+    if name:
+        frappe.db.set_value("Notification Log", {"name": name, "for_user": user}, "read", 1, update_modified=False)
+    else:
+        frappe.db.sql("UPDATE `tabNotification Log` SET `read` = 1 WHERE for_user = %s AND `read` = 0", (user,))
+    frappe.db.commit()
+    return {"ok": True}

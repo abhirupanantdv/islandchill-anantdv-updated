@@ -34,12 +34,12 @@ const SupportModule = ({
   const [complaintError, setComplaintError] = useState(null);
   const [isComplaintModalOpen, setIsComplaintModalOpen] = useState(false);
 
-  // Fetch metadata and records for DocType "Customer Complaint Report" from ERPNext
+  // Fetch metadata and records for DocType "Customer Complaint Report" 
   const fetchCustomerComplaintData = async () => {
     try {
       setLoadingComplaintData(true);
       setComplaintError(null);
-      console.log('[Customer Complaint Report] Fetching metadata and records from ERPNext...');
+      console.log('[Customer Complaint Report] Fetching metadata and records ...');
 
       let metaRes = null;
       let recordsRes = [];
@@ -366,7 +366,7 @@ const SupportModule = ({
             <div>
               <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '700' }}>Customer Tracking Sheet</h3>
               <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-                DocType: <strong>Customer Complaint Report</strong> | Dynamic schema & real-time records from ERPNext
+                DocType: <strong>Customer Complaint Report</strong> | Dynamic schema & real-time records 
               </p>
             </div>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -916,7 +916,7 @@ const SupportModule = ({
               <Sparkles size={20} color="var(--accent)" />
               <div>
                 <strong style={{ color: 'var(--text-heading)' }}>Carpenters Operations AI Helpdesk</strong>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Simulated AI Diagnostic Agent synced with ERPNext Issues</div>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Simulated AI Diagnostic Agent synced with Issues</div>
               </div>
             </div>
           </div>
@@ -1028,7 +1028,7 @@ const CustomerComplaintModal = ({ isOpen, onClose, complaintMeta, onRecordCreate
     f.hidden !== 1
   );
 
-  // Fetch link options for any Link / Dynamic Link fields dynamically from ERPNext
+  // Fetch link options for any Link / Dynamic Link fields dynamically 
   useEffect(() => {
     let isMounted = true;
     async function loadLinkOptions() {
@@ -1113,7 +1113,7 @@ const CustomerComplaintModal = ({ isOpen, onClose, complaintMeta, onRecordCreate
       onClose();
     } catch (err) {
       console.error('[Create Customer Complaint Report Error]:', err);
-      setSubmitError(err.message || 'Failed to create Customer Complaint Report in ERPNext.');
+      setSubmitError(err.message || 'Failed to create Customer Complaint Report .');
     } finally {
       setSubmitting(false);
     }

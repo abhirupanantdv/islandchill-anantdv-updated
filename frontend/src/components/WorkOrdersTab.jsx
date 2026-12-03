@@ -80,9 +80,9 @@ export default function WorkOrdersTab({
             </div>
 
             <div className="wo-grid">
-              {woLoading ? (
+              {woLoading && (!displayedWorkOrders || displayedWorkOrders.length === 0) ? (
                 <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                  Loading Work Orders from ERPNext...
+                  Loading Work Orders ...
                 </div>
               ) : displayedWorkOrders.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
@@ -471,7 +471,7 @@ export default function WorkOrdersTab({
                             <p className="text-muted" style={{ fontSize: '13px', padding: '10px 0' }}>
                               {isCancelled
                                 ? 'No Job Cards were generated for this Work Order.'
-                                : 'No Job Cards found for this Work Order. If this is a new WO, use the Issue Raw Materials tab to issue materials and auto-generate job cards from the BOM operations. If the BOM has no operations defined, no job cards will be created in ERPNext.'}
+                                : 'No Job Cards found for this Work Order. If this is a new WO, use the Issue Raw Materials tab to issue materials and auto-generate job cards from the BOM operations. If the BOM has no operations defined, no job cards will be created .'}
                             </p>
                           ) : (
                             <div className="wo-job-card-list">

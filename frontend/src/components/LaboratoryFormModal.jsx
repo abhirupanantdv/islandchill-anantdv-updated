@@ -17,12 +17,29 @@ import {
   Factory
 } from 'lucide-react';
 import { frappe } from '../services/frappe';
-import { LabMetadataFields, LabFieldControl, LabTableSections } from './LabMetadataFields';
-import { getLabTableFields, getLabRowDefaults, normalizeLabField } from './labFieldMetadata';
+import { LabMetadataFields, LabChildTable } from './LabMetadataFields';
+import { getLabRowDefaults, normalizeLabField } from './labFieldMetadata';
 import { LabSignatureValue } from './LabSignatureField';
 import { createLabLinkLoader } from './labLinkOptions';
 import { StageAuditCard } from './StageAuditCard';
 import Badge from './ui/Badge';
+
+const FORM_35_INGREDIENT_FIELDS = [
+  { fieldname: 'item', label: 'Item', fieldtype: 'Data', in_list_view: 1 },
+  { fieldname: 'standardQty', label: 'Standard Qty', fieldtype: 'Data', in_list_view: 1 },
+  { fieldname: 'uom', label: 'UOM', fieldtype: 'Data', in_list_view: 1 },
+  { fieldname: 'lotBatchNo', label: 'Lot/Batch No', fieldtype: 'Data', in_list_view: 1 },
+  { fieldname: 'addedQty', label: 'Added Qty', fieldtype: 'Data' }
+];
+
+const FORM_88_WEIGHT_CHECK_FIELDS = [
+  { fieldname: 'date', label: 'Date', fieldtype: 'Date', reqd: 1, in_list_view: 1 },
+  { fieldname: 'checkedBy', label: 'Checked By', fieldtype: 'Link', options: 'Employee', reqd: 1, in_list_view: 1 },
+  { fieldname: 'verifiedBy', label: 'Verified By', fieldtype: 'Link', options: 'Employee', reqd: 1, in_list_view: 1 },
+  { fieldname: 'productDesc', label: 'Product Description', fieldtype: 'Data', in_list_view: 1 },
+  { fieldname: 'weight1', label: 'Weight 1', fieldtype: 'Float' },
+  { fieldname: 'weight2', label: 'Weight 2', fieldtype: 'Float' }
+];
 
 const loadLabLinkOptions = createLabLinkLoader(frappe);
 
@@ -179,7 +196,7 @@ export function LabForm1Modal({ onClose, onSubmit, employeeList, saving, prefill
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Microbiological Analysis of Primary Raw Materials"
+  // Fetch Meta Fields for DocType "Microbiological Analysis of Primary Raw Materials"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -364,79 +381,29 @@ export function LabForm1Modal({ onClose, onSubmit, employeeList, saving, prefill
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Microbiological Analysis of Primary Raw Materials"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Microbiological Analysis of Primary Raw Materials"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Microbiological Analysis Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-                        <thead>
-                          <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={1} />
-                          <tr style={{ backgroundColor: '#f3f4f6' }}>
-                            <th style={{ width: '30px', textAlign: 'center' }}>#</th>
-                            {childFields.map(cf => (
-                              <th key={cf.fieldname}>{cf.label}</th>
-                            ))}
-                            <th style={{ width: '40px', textAlign: 'center' }}>Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rows.length === 0 ? (
-                            <tr>
-                              <td colSpan={childFields.length + 2} style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>
-                                No rows added yet. Click "+ Add Row" to add entries.
-                              </td>
-                            </tr>
-                          ) : (
-                            rows.map((row, rIdx) => (
-                              <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                <td style={{ textAlign: 'center', fontWeight: '700' }}>{rIdx + 1}</td>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableRowChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '14px' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    title="Remove row"
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableRowChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No rows added yet. Click "+ Add Row" to add entries.'}
+                  />
                 );
               }} />
             <FormFootnote doctype="Microbiological Analysis of Primary Raw Materials" defaultFormNo="Form 1" formTitle="Microbiological Analysis of Primary Raw Materials" />
@@ -491,7 +458,7 @@ export function LabForm9Modal({ onClose, onSubmit, employeeList, saving, prefill
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Chemical Test"
+  // Fetch Meta Fields for DocType "Chemical Test"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -673,79 +640,29 @@ export function LabForm9Modal({ onClose, onSubmit, employeeList, saving, prefill
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Chemical Test"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Chemical Test"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Product Water Test Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-                        <thead>
-                          <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={1} />
-                          <tr style={{ backgroundColor: '#f3f4f6' }}>
-                            <th style={{ width: '30px', textAlign: 'center' }}>#</th>
-                            {childFields.map(cf => (
-                              <th key={cf.fieldname}>{cf.label}</th>
-                            ))}
-                            <th style={{ width: '40px', textAlign: 'center' }}>Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rows.length === 0 ? (
-                            <tr>
-                              <td colSpan={childFields.length + 2} style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>
-                                No rows added yet. Click "+ Add Row" to add entries.
-                              </td>
-                            </tr>
-                          ) : (
-                            rows.map((row, rIdx) => (
-                              <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                <td style={{ textAlign: 'center', fontWeight: '700' }}>{rIdx + 1}</td>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableRowChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '14px' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    title="Remove row"
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableRowChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No rows added yet. Click "+ Add Row" to add entries.'}
+                  />
                 );
               }} />
           </div>
@@ -816,7 +733,7 @@ export function LabForm11Modal({ onClose, onSubmit, employeeList, saving, prefil
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Microbiologiocal Analysis Raw and Product Water"
+  // Fetch Meta Fields for DocType "Microbiologiocal Analysis Raw and Product Water"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -1045,69 +962,28 @@ export function LabForm11Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Microbiologiocal Analysis Raw and Product Water"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Microbiologiocal Analysis Raw and Product Water"...</span></span>
               </div>
             ) : (
               <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
                 linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
                 renderTable={tf => {
                   const childDoctype = tf.options || 'Microbiological Analysis Detail';
-                  const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                  const rows = tableData[tf.fieldname] || [];
-
+                  const childFields = childMetas[childDoctype] || [];
                   return (
-                    <div key={tf.fieldname} style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}>
-                        <h4 style={{ fontSize: '13px', color: 'var(--accent)', margin: 0 }}>{tf.label}</h4>
-                        <button
-                          type="button"
-                          className="secondary-btn"
-                          style={{ fontSize: '11px', padding: '4px 8px' }}
-                          onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                          disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      <div style={{ overflowX: 'auto' }}>
-                        <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f3f4f6' }}>
-                              {childFields.filter(cf => cf.fieldname !== 'amended_from' && cf.hidden !== 1).map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px', textAlign: 'left' }}>
-                                  {cf.label} {cf.reqd ? '*' : ''}
-                                </th>
-                              ))}
-                              <th style={{ width: '50px', padding: '6px', textAlign: 'center' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                {childFields.filter(cf => cf.fieldname !== 'amended_from' && cf.hidden !== 1).map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableRowChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '14px' }}
-                                    title="Remove Row"
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
+                    <LabChildTable
+                      key={tf.fieldname}
+                      tableField={tf}
+                      childFields={childFields}
+                      rows={tableData[tf.fieldname] || []}
+                      parentDoc={formData}
+                      onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                      onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                      onRowChange={(rIdx, fieldname, value) => handleTableRowChange(tf.fieldname, rIdx, fieldname, value)}
+                      linkOptionsMap={linkOptionsMap}
+                      employeeList={employeeList}
+                      loadLinkOptions={loadLabLinkOptions}
+                    />
                   );
                 }} />
             )}
@@ -1151,7 +1027,7 @@ export function LabForm21Modal({ onClose, onSubmit, employeeList, saving, prefil
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Taste Test and Visual Inspection"
+  // Fetch Meta Fields for DocType "Taste Test and Visual Inspection"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -1348,79 +1224,29 @@ export function LabForm21Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Taste Test and Visual Inspection"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Taste Test and Visual Inspection"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Taste Test Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-                        <thead>
-                          <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={1} />
-                          <tr style={{ backgroundColor: '#f3f4f6' }}>
-                            <th style={{ width: '30px', textAlign: 'center' }}>#</th>
-                            {childFields.map(cf => (
-                              <th key={cf.fieldname}>{cf.label}</th>
-                            ))}
-                            <th style={{ width: '40px', textAlign: 'center' }}>Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rows.length === 0 ? (
-                            <tr>
-                              <td colSpan={childFields.length + 2} style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>
-                                No rows added yet. Click "+ Add Row" to add entries.
-                              </td>
-                            </tr>
-                          ) : (
-                            rows.map((row, rIdx) => (
-                              <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                <td style={{ textAlign: 'center', fontWeight: '700' }}>{rIdx + 1}</td>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableRowChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '14px' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    title="Remove row"
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableRowChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No rows added yet. Click "+ Add Row" to add entries.'}
+                  />
                 );
               }} />
             <FormFootnote doctype="Taste Test and Visual Inspection" defaultFormNo="Form 21" formTitle="Taste & Visual Inspection Log" />
@@ -1751,7 +1577,7 @@ export function LabReportViewerModal({ record, onClose, setEmailModal }) {
 
           {loadingMeta ? (
             <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Fetching DocType meta and section structure from ERPNext...</span></span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Fetching DocType meta and section structure ...</span></span>
             </div>
           ) : sections.length > 0 ? (
             sections.map((sec, sIdx) => (
@@ -2125,69 +1951,28 @@ export function LabForm36Modal({ onClose, onSubmit, employeeList, prefilledWorkO
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Bourbon Whiskey And Cola Product Tank Record"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Bourbon Whiskey And Cola Product Tank Record"...</span></span>
               </div>
             ) : (
               <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
                 linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
                 renderTable={tf => {
                   const childDoctype = tf.options || 'Bourbon Whiskey and Cola Recipe Item';
-                  const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                  const rows = tableData[tf.fieldname] || [];
-
+                  const childFields = childMetas[childDoctype] || [];
                   return (
-                    <div key={tf.fieldname} style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}>
-                        <h4 style={{ fontSize: '13px', color: 'var(--accent)', margin: 0 }}>{tf.label}</h4>
-                        <button
-                          type="button"
-                          className="secondary-btn"
-                          style={{ fontSize: '11px', padding: '4px 8px' }}
-                          onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                          disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      <div style={{ overflowX: 'auto' }}>
-                        <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f3f4f6' }}>
-                              {childFields.filter(cf => cf.fieldname !== 'amended_from' && cf.hidden !== 1).map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px', textAlign: 'left' }}>
-                                  {cf.label} {cf.reqd ? '*' : ''}
-                                </th>
-                              ))}
-                              <th style={{ width: '50px', padding: '6px', textAlign: 'center' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                {childFields.filter(cf => cf.fieldname !== 'amended_from' && cf.hidden !== 1).map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableRowChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '14px' }}
-                                    title="Remove Row"
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
+                    <LabChildTable
+                      key={tf.fieldname}
+                      tableField={tf}
+                      childFields={childFields}
+                      rows={tableData[tf.fieldname] || []}
+                      parentDoc={formData}
+                      onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                      onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                      onRowChange={(rIdx, fieldname, value) => handleTableRowChange(tf.fieldname, rIdx, fieldname, value)}
+                      linkOptionsMap={linkOptionsMap}
+                      employeeList={employeeList}
+                      loadLinkOptions={loadLabLinkOptions}
+                    />
                   );
                 }} />
             )}
@@ -2320,7 +2105,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                 />
                 {showEmployeeDropdown && activeSearchField === 'labPreparedBy' && (
                   <div className="autocomplete-dropdown">
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         className="dropdown-item employee-dropdown-item"
@@ -2334,7 +2119,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                           setShowEmployeeDropdown(false);
                         }}
                       >
-                        {emp.employee_name || emp.name}
+                        {emp.employee_name || emp.name} ({emp.name})
                       </div>
                     ))}
                   </div>
@@ -2353,7 +2138,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                 />
                 {showEmployeeDropdown && activeSearchField === 'labVerifiedBy' && (
                   <div className="autocomplete-dropdown">
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         className="dropdown-item employee-dropdown-item"
@@ -2367,7 +2152,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                           setShowEmployeeDropdown(false);
                         }}
                       >
-                        {emp.employee_name || emp.name}
+                        {emp.employee_name || emp.name} ({emp.name})
                       </div>
                     ))}
                   </div>
@@ -2386,7 +2171,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                 />
                 {showEmployeeDropdown && activeSearchField === 'labAnalyst' && (
                   <div className="autocomplete-dropdown">
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         className="dropdown-item employee-dropdown-item"
@@ -2400,7 +2185,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                           setShowEmployeeDropdown(false);
                         }}
                       >
-                        {emp.employee_name || emp.name}
+                        {emp.employee_name || emp.name} ({emp.name})
                       </div>
                     ))}
                   </div>
@@ -2423,99 +2208,19 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
               </div>
             </div>
 
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}>
-                <h4 style={{ color: 'var(--accent)', margin: 0, fontWeight: '700' }}>Ingredients</h4>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  style={{ padding: '2px 8px', fontSize: '11px' }}
-                  onClick={handleAddIngredientRow}
-                >
-                  + Add row
-                </button>
-              </div>
-              <div style={{ overflowX: 'auto', maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
-                <table className="custom-table" style={{ width: '100%', minWidth: '650px', fontSize: '11px' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#f3f4f6' }}>
-                      <th style={{ width: '40px' }}>No.</th>
-                      <th>Item</th>
-                      <th>Standard Qty</th>
-                      <th>UOM</th>
-                      <th>Lot/Batch No</th>
-                      <th>Added Qty</th>
-                      <th style={{ width: '40px' }}></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ingredients.map((ing, idx) => (
-                      <tr key={idx}>
-                        <td style={{ textAlign: 'center', fontWeight: '600' }}>{idx + 1}</td>
-                        <td>
-                          <input
-                            type="text"
-                            className="form-input"
-                            style={{ height: '28px' }}
-                            value={ing.item}
-                            onChange={e => handleIngredientChange(idx, 'item', e.target.value)}
-                            placeholder="Item Name"
-                          />
-                        </td>
-                        <td>
-                          <input
-                            type="text"
-                            className="form-input"
-                            style={{ height: '28px' }}
-                            value={ing.standardQty}
-                            onChange={e => handleIngredientChange(idx, 'standardQty', e.target.value)}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            type="text"
-                            className="form-input"
-                            style={{ height: '28px', width: '60px' }}
-                            value={ing.uom}
-                            onChange={e => handleIngredientChange(idx, 'uom', e.target.value)}
-                          />
-                        </td>
-                        <td>
-                          <input
-                            type="text"
-                            className="form-input"
-                            style={{ height: '28px' }}
-                            value={ing.lotBatchNo}
-                            onChange={e => handleIngredientChange(idx, 'lotBatchNo', e.target.value)}
-                            placeholder="Lot/Batch No"
-                          />
-                        </td>
-                        <td>
-                          <input
-                            type="text"
-                            className="form-input"
-                            style={{ height: '28px' }}
-                            value={ing.addedQty}
-                            onChange={e => handleIngredientChange(idx, 'addedQty', e.target.value)}
-                          />
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          {ingredients.length > 1 && (
-                            <button
-                              type="button"
-                              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)' }}
-                              onClick={() => handleRemoveIngredientRow(idx)}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <LabChildTable
+              tableField={{ fieldname: 'ingredients', label: 'Ingredients', fieldtype: 'Table' }}
+              childFields={FORM_35_INGREDIENT_FIELDS}
+              rows={ingredients}
+              parentDoc={{ date, workOrder }}
+              onAddRow={handleAddIngredientRow}
+              onRemoveRow={handleRemoveIngredientRow}
+              onRowChange={handleIngredientChange}
+              employeeList={employeeList}
+              loadLinkOptions={loadLabLinkOptions}
+              allowRemove={ingredients.length > 1}
+              emptyMessage={'No ingredients added yet. Click "+ Add Row" to add entries.'}
+            />
 
             {/* Sugar & Brix Row 1 */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
@@ -2547,7 +2252,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                 />
                 {showEmployeeDropdown && activeSearchField === 'labMixerTakenBy' && (
                   <div className="autocomplete-dropdown">
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         className="dropdown-item employee-dropdown-item"
@@ -2561,7 +2266,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                           setShowEmployeeDropdown(false);
                         }}
                       >
-                        {emp.employee_name || emp.name}
+                        {emp.employee_name || emp.name} ({emp.name})
                       </div>
                     ))}
                   </div>
@@ -2591,7 +2296,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                 />
                 {showEmployeeDropdown && activeSearchField === 'labProductTakenBy' && (
                   <div className="autocomplete-dropdown">
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         className="dropdown-item employee-dropdown-item"
@@ -2605,7 +2310,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                           setShowEmployeeDropdown(false);
                         }}
                       >
-                        {emp.employee_name || emp.name}
+                        {emp.employee_name || emp.name} ({emp.name})
                       </div>
                     ))}
                   </div>
@@ -2623,7 +2328,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                 />
                 {showEmployeeDropdown && activeSearchField === 'labApprovedBy' && (
                   <div className="autocomplete-dropdown">
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         className="dropdown-item employee-dropdown-item"
@@ -2637,7 +2342,7 @@ export function LabForm35Modal({ onClose, onSubmit, employeeList, handleSearchEm
                           setShowEmployeeDropdown(false);
                         }}
                       >
-                        {emp.employee_name || emp.name}
+                        {emp.employee_name || emp.name} ({emp.name})
                       </div>
                     ))}
                   </div>
@@ -2744,7 +2449,7 @@ export function LabForm86Modal({ onClose, onSubmit, employeeList, saving, prefil
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Incubator Temperature Record"
+  // Fetch Meta Fields for DocType "Incubator Temperature Record"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -2919,79 +2624,29 @@ export function LabForm86Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Incubator Temperature Record"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Incubator Temperature Record"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Incubator Temperature Check';
-                const childFields = getLabTableFields(childMetas[childDoctype] || childMetas['Incubator Temperature Check'] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || childMetas['Incubator Temperature Check'] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-                        <thead>
-                          <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={1} />
-                          <tr style={{ backgroundColor: '#f3f4f6' }}>
-                            <th style={{ width: '30px', textAlign: 'center' }}>#</th>
-                            {childFields.map(cf => (
-                              <th key={cf.fieldname}>{cf.label}</th>
-                            ))}
-                            <th style={{ width: '40px', textAlign: 'center' }}>Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rows.length === 0 ? (
-                            <tr>
-                              <td colSpan={childFields.length + 2} style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>
-                                No reading rows added yet. Click "+ Add Row" to add entries.
-                              </td>
-                            </tr>
-                          ) : (
-                            rows.map((row, rIdx) => (
-                              <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                <td style={{ textAlign: 'center', fontWeight: '700' }}>{rIdx + 1}</td>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableRowChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '14px' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    title="Remove row"
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableRowChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No reading rows added yet. Click "+ Add Row" to add entries.'}
+                  />
                 );
               }} />
           </div>
@@ -3082,80 +2737,19 @@ export function LabForm88Modal({ onClose, onSubmit, employeeList, handleSearchEm
               </div>
             </div>
 
-            <div style={{ overflowX: 'auto', maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
-              <table className="custom-table" style={{ width: '100%', minWidth: '720px', fontSize: '11px' }}>
-                <thead>
-                  <tr style={{ backgroundColor: '#f3f4f6' }}>
-                    <th style={{ width: '50px' }}>Slot</th>
-                    <th style={{ width: '110px' }}>Date</th>
-                    <th style={{ width: '160px' }}>Checked By *</th>
-                    <th style={{ width: '160px' }}>Verified By *</th>
-                    <th>Product Description</th>
-                    <th style={{ width: '80px' }}>Weight 1</th>
-                    <th style={{ width: '80px' }}>Weight 2</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row, idx) => (
-                    <tr key={idx}>
-                      <td style={{ textAlign: 'center' }}><strong>#{idx + 1}</strong></td>
-                      <td>
-                        <input type="date" className="form-input" style={{ height: '28px' }} required min={new Date().toISOString().split('T')[0]} value={row.date} onChange={e => handleRowChange(idx, 'date', e.target.value)} />
-                      </td>
-                      <td style={{ position: 'relative' }}>
-                        <input
-                          type="text"
-                          className="form-input"
-                          style={{ height: '28px' }}
-                          required
-                          placeholder="Search Checked By..."
-                          value={row.checkedBy}
-                          onChange={(e) => { handleRowChange(idx, 'checkedBy', e.target.value); handleSearchEmployees(e.target.value, `weightCheckedBy-${idx}`); }}
-                        />
-                        {showEmployeeDropdown && activeSearchField === `weightCheckedBy-${idx}` && (
-                          <div className="autocomplete-dropdown">
-                            {employeeList.map(emp => (
-                              <div key={emp.name} className="dropdown-item" onClick={() => { handleRowChange(idx, 'checkedBy', `${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                                {emp.employee_name || emp.name}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ position: 'relative' }}>
-                        <input
-                          type="text"
-                          className="form-input"
-                          style={{ height: '28px' }}
-                          required
-                          placeholder="Search Verified By..."
-                          value={row.verifiedBy}
-                          onChange={(e) => { handleRowChange(idx, 'verifiedBy', e.target.value); handleSearchEmployees(e.target.value, `weightVerifiedBy-${idx}`); }}
-                        />
-                        {showEmployeeDropdown && activeSearchField === `weightVerifiedBy-${idx}` && (
-                          <div className="autocomplete-dropdown">
-                            {employeeList.map(emp => (
-                              <div key={emp.name} className="dropdown-item" onClick={() => { handleRowChange(idx, 'verifiedBy', `${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                                {emp.employee_name || emp.name}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <input type="text" className="form-input" style={{ height: '28px' }} value={row.productDesc} onChange={e => handleRowChange(idx, 'productDesc', e.target.value)} />
-                      </td>
-                      <td>
-                        <input type="number" className="form-input" style={{ height: '28px' }} value={row.weight1} onChange={e => handleRowChange(idx, 'weight1', e.target.value)} />
-                      </td>
-                      <td>
-                        <input type="number" className="form-input" style={{ height: '28px' }} value={row.weight2} onChange={e => handleRowChange(idx, 'weight2', e.target.value)} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <LabChildTable
+              tableField={{ fieldname: 'weight_checks', label: 'Weight Check Slots', fieldtype: 'Table' }}
+              childFields={FORM_88_WEIGHT_CHECK_FIELDS}
+              rows={rows}
+              parentDoc={{ workOrder }}
+              onAddRow={() => {}}
+              onRemoveRow={() => {}}
+              onRowChange={handleRowChange}
+              employeeList={employeeList}
+              loadLinkOptions={loadLabLinkOptions}
+              allowAdd={false}
+              allowRemove={false}
+            />
             <div className="form-group" style={{ marginTop: '12px' }}>
               <label style={{ fontSize: '11px', fontWeight: '600' }}>Overall Comments / Remarks</label>
               <textarea
@@ -3267,7 +2861,7 @@ export function LabForm103Modal({ onClose, onSubmit, employeeList, saving, prefi
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Silver Photometer Log" / "Silver Photometer Log and Calibration"
+  // Fetch Meta Fields for DocType "Silver Photometer Log" / "Silver Photometer Log and Calibration"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -3447,7 +3041,7 @@ export function LabForm103Modal({ onClose, onSubmit, employeeList, saving, prefi
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Silver Photometer Log"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Silver Photometer Log"...</span></span>
               </div>
             )}
             <div style={{ padding: '8px 12px', backgroundColor: '#f9fafb', borderLeft: '4px solid var(--accent)', color: 'var(--text-heading)' }}>
@@ -3462,72 +3056,22 @@ export function LabForm103Modal({ onClose, onSubmit, employeeList, saving, prefi
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Silver Photometer Readings';
-                const childFields = getLabTableFields(childMetas[childDoctype] || childMetas['Silver Photometer Readings'] || childMetas['Photometer Reading Detail'] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || childMetas['Silver Photometer Readings'] || childMetas['Photometer Reading Detail'] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-                        <thead>
-                          <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={1} />
-                          <tr style={{ backgroundColor: '#f3f4f6' }}>
-                            <th style={{ width: '30px', textAlign: 'center' }}>#</th>
-                            {childFields.map(cf => (
-                              <th key={cf.fieldname}>{cf.label}</th>
-                            ))}
-                            <th style={{ width: '40px', textAlign: 'center' }}>Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rows.length === 0 ? (
-                            <tr>
-                              <td colSpan={childFields.length + 2} style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>
-                                No reading rows added yet. Click "+ Add Row" to add entries.
-                              </td>
-                            </tr>
-                          ) : (
-                            rows.map((row, rIdx) => (
-                              <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                <td style={{ textAlign: 'center', fontWeight: '700' }}>{rIdx + 1}</td>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableRowChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '14px' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    title="Remove row"
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableRowChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No reading rows added yet. Click "+ Add Row" to add entries.'}
+                  />
                 );
               }} />
           </div>
@@ -3571,7 +3115,7 @@ export function LabForm104Modal({ onClose, onSubmit, employeeList, saving, prefi
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Seam Checklist Form" & Child DocType
+  // Fetch Meta Fields for DocType "Seam Checklist Form" & Child DocType
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -3582,7 +3126,7 @@ export function LabForm104Modal({ onClose, onSubmit, employeeList, saving, prefi
 
         let fields = doctypeMeta?.fields;
         if (!fields || fields.length === 0) {
-          // Schema matching exact response from ERPNext API
+          // Schema matching exact response  API
           fields = [
             { idx: 1, fieldname: 'date', label: 'Date', fieldtype: 'Date' },
             { idx: 2, fieldname: 'linemachine', label: 'Line/Machine', fieldtype: 'Data' },
@@ -3731,71 +3275,28 @@ export function LabForm104Modal({ onClose, onSubmit, employeeList, saving, prefi
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Seam Checklist Form"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Seam Checklist Form"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options;
-                const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-                        <thead>
-                          <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={1} />
-                          <tr style={{ backgroundColor: '#f3f4f6' }}>
-                            <th style={{ width: '30px', textAlign: 'center' }}>#</th>
-                            {childFields.map(cf => (
-                              <th key={cf.fieldname}>{cf.label}</th>
-                            ))}
-                            <th style={{ width: '40px', textAlign: 'center' }}>Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rows.map((row, rIdx) => (
-                            <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                              <td style={{ textAlign: 'center', fontWeight: '700' }}>{rIdx + 1}</td>
-                              {childFields.map(cf => (
-                                <td key={cf.fieldname} style={{ padding: '4px' }}>
-                                  <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                    onChange={value => handleTableRowChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                    linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                </td>
-                              ))}
-                              <td style={{ textAlign: 'center' }}>
-                                <button
-                                  type="button"
-                                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '14px' }}
-                                  onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                  title="Remove row"
-                                  disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                  <Trash2 size={14} />
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableRowChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                  />
                 );
               }} />
           </div>
@@ -3997,69 +3498,28 @@ export function LabForm83Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Microbiological Analysis"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Microbiological Analysis"...</span></span>
               </div>
             ) : (
               <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
                 linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
                 renderTable={tf => {
                   const childDoctype = tf.options || 'Microbiological Analysis Detail';
-                  const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                  const rows = tableData[tf.fieldname] || [];
-
+                  const childFields = childMetas[childDoctype] || [];
                   return (
-                    <div key={tf.fieldname} style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}>
-                        <h4 style={{ fontSize: '13px', color: 'var(--accent)', margin: 0 }}>{tf.label}</h4>
-                        <button
-                          type="button"
-                          className="secondary-btn"
-                          style={{ fontSize: '11px', padding: '4px 8px' }}
-                          onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                          disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      <div style={{ overflowX: 'auto' }}>
-                        <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f3f4f6' }}>
-                              {childFields.filter(cf => cf.fieldname !== 'amended_from' && cf.hidden !== 1).map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px', textAlign: 'left' }}>
-                                  {cf.label} {cf.reqd ? '*' : ''}
-                                </th>
-                              ))}
-                              <th style={{ width: '50px', padding: '6px', textAlign: 'center' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                {childFields.filter(cf => cf.fieldname !== 'amended_from' && cf.hidden !== 1).map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableRowChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '14px' }}
-                                    title="Remove Row"
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
+                    <LabChildTable
+                      key={tf.fieldname}
+                      tableField={tf}
+                      childFields={childFields}
+                      rows={tableData[tf.fieldname] || []}
+                      parentDoc={formData}
+                      onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                      onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                      onRowChange={(rIdx, fieldname, value) => handleTableRowChange(tf.fieldname, rIdx, fieldname, value)}
+                      linkOptionsMap={linkOptionsMap}
+                      employeeList={employeeList}
+                      loadLinkOptions={loadLabLinkOptions}
+                    />
                   );
                 }} />
             )}
@@ -4265,69 +3725,28 @@ export function LabForm84Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Sanitation Record"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Sanitation Record"...</span></span>
               </div>
             ) : (
               <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
                 linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
                 renderTable={tf => {
                   const childDoctype = tf.options || 'Sanitation Detail';
-                  const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                  const rows = tableData[tf.fieldname] || [];
-
+                  const childFields = childMetas[childDoctype] || [];
                   return (
-                    <div key={tf.fieldname} style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}>
-                        <h4 style={{ fontSize: '13px', color: 'var(--accent)', margin: 0 }}>{tf.label}</h4>
-                        <button
-                          type="button"
-                          className="secondary-btn"
-                          style={{ fontSize: '11px', padding: '4px 8px' }}
-                          onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                          disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      <div style={{ overflowX: 'auto' }}>
-                        <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f3f4f6' }}>
-                              {childFields.filter(cf => cf.fieldname !== 'amended_from' && cf.hidden !== 1).map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px', textAlign: 'left' }}>
-                                  {cf.label} {cf.reqd ? '*' : ''}
-                                </th>
-                              ))}
-                              <th style={{ width: '50px', padding: '6px', textAlign: 'center' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                {childFields.filter(cf => cf.fieldname !== 'amended_from' && cf.hidden !== 1).map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableRowChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: '14px' }}
-                                    title="Remove Row"
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={14} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
+                    <LabChildTable
+                      key={tf.fieldname}
+                      tableField={tf}
+                      childFields={childFields}
+                      rows={tableData[tf.fieldname] || []}
+                      parentDoc={formData}
+                      onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                      onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                      onRowChange={(rIdx, fieldname, value) => handleTableRowChange(tf.fieldname, rIdx, fieldname, value)}
+                      linkOptionsMap={linkOptionsMap}
+                      employeeList={employeeList}
+                      loadLinkOptions={loadLabLinkOptions}
+                    />
                   );
                 }} />
             )}
@@ -4471,63 +3890,29 @@ export function LabForm34Modal({ onClose, onSubmit, employeeList, setShowEmploye
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Monitoring"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Monitoring"...</span></span>
               </div>
             ) : (
               <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
                 linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
                 renderTable={tf => {
                   const childDoctype = tf.options;
-                  const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                  const currentRows = tableData[tf.fieldname] || [];
-
+                  const childFields = childMetas[childDoctype] || [];
                   return (
-                    <div key={tf.fieldname} className="form-group" style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <label className="input-label" style={{ fontWeight: '700', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}><ClipboardList size={14} /><span>{tf.label}</span></label>
-                        <button type="button" className="secondary-btn" style={{ fontSize: '11px', padding: '4px 8px' }} onClick={() => addTableRow(tf.fieldname, childDoctype)} disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      {currentRows.length === 0 ? (
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px', border: '1px dashed var(--border-color)', borderRadius: '6px', textAlign: 'center' }}>
-                          No rows added yet. Click "+ Add Row" above.
-                        </div>
-                      ) : (
-                        <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                            <thead>
-                              <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                              <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                                {childFields.map(cf => (
-                                  <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                                ))}
-                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {currentRows.map((row, rIdx) => (
-                                <tr key={rIdx}>
-                                  {childFields.map(cf => (
-                                    <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                      <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                        onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                        linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                    </td>
-                                  ))}
-                                  <td style={{ padding: '4px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <button type="button" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }} onClick={() => removeTableRow(tf.fieldname, rIdx)} disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                      <Trash2 size={14} />
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
+                    <LabChildTable
+                      key={tf.fieldname}
+                      tableField={tf}
+                      childFields={childFields}
+                      rows={tableData[tf.fieldname] || []}
+                      parentDoc={formData}
+                      onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                      onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                      onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                      linkOptionsMap={linkOptionsMap}
+                      employeeList={employeeList}
+                      loadLinkOptions={loadLabLinkOptions}
+                      emptyMessage={'No rows added yet. Click "+ Add Row" above.'}
+                    />
                   );
                 }} />
             )}
@@ -4676,63 +4061,29 @@ export function LabForm100Modal({ onClose, onSubmit, employeeList, setShowEmploy
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Production Record"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Production Record"...</span></span>
               </div>
             ) : (
               <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
                 linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
                 renderTable={tf => {
                   const childDoctype = tf.options;
-                  const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                  const currentRows = tableData[tf.fieldname] || [];
-
+                  const childFields = childMetas[childDoctype] || [];
                   return (
-                    <div key={tf.fieldname} className="form-group" style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <label className="input-label" style={{ fontWeight: '700', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}><ClipboardList size={14} /><span>{tf.label}</span></label>
-                        <button type="button" className="secondary-btn" style={{ fontSize: '11px', padding: '4px 8px' }} onClick={() => addTableRow(tf.fieldname, childDoctype)} disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      {currentRows.length === 0 ? (
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px', border: '1px dashed var(--border-color)', borderRadius: '6px', textAlign: 'center' }}>
-                          No rows added yet. Click "+ Add Row" above.
-                        </div>
-                      ) : (
-                        <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                            <thead>
-                              <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                              <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                                {childFields.map(cf => (
-                                  <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                                ))}
-                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {currentRows.map((row, rIdx) => (
-                                <tr key={rIdx}>
-                                  {childFields.map(cf => (
-                                    <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                      <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                        onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                        linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                    </td>
-                                  ))}
-                                  <td style={{ padding: '4px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <button type="button" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }} onClick={() => removeTableRow(tf.fieldname, rIdx)} disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                      <Trash2 size={14} />
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
+                    <LabChildTable
+                      key={tf.fieldname}
+                      tableField={tf}
+                      childFields={childFields}
+                      rows={tableData[tf.fieldname] || []}
+                      parentDoc={formData}
+                      onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                      onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                      onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                      linkOptionsMap={linkOptionsMap}
+                      employeeList={employeeList}
+                      loadLinkOptions={loadLabLinkOptions}
+                      emptyMessage={'No rows added yet. Click "+ Add Row" above.'}
+                    />
                   );
                 }} />
             )}
@@ -4882,63 +4233,29 @@ export function LabForm69Modal({ onClose, onSubmit, employeeList, setShowEmploye
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Mock Product Recall"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Mock Product Recall"...</span></span>
               </div>
             ) : (
               <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
                 linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
                 renderTable={tf => {
                   const childDoctype = tf.options;
-                  const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                  const currentRows = tableData[tf.fieldname] || [];
-
+                  const childFields = childMetas[childDoctype] || [];
                   return (
-                    <div key={tf.fieldname} className="form-group" style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <label className="input-label" style={{ fontWeight: '700', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}><ClipboardList size={14} /><span>{tf.label}</span></label>
-                        <button type="button" className="secondary-btn" style={{ fontSize: '11px', padding: '4px 8px' }} onClick={() => addTableRow(tf.fieldname, childDoctype)} disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      {currentRows.length === 0 ? (
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px', border: '1px dashed var(--border-color)', borderRadius: '6px', textAlign: 'center' }}>
-                          No rows added yet. Click "+ Add Row" above.
-                        </div>
-                      ) : (
-                        <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                            <thead>
-                              <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                              <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                                {childFields.map(cf => (
-                                  <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                                ))}
-                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {currentRows.map((row, rIdx) => (
-                                <tr key={rIdx}>
-                                  {childFields.map(cf => (
-                                    <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                      <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                        onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                        linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                    </td>
-                                  ))}
-                                  <td style={{ padding: '4px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <button type="button" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }} onClick={() => removeTableRow(tf.fieldname, rIdx)} disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                      <Trash2 size={14} />
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
+                    <LabChildTable
+                      key={tf.fieldname}
+                      tableField={tf}
+                      childFields={childFields}
+                      rows={tableData[tf.fieldname] || []}
+                      parentDoc={formData}
+                      onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                      onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                      onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                      linkOptionsMap={linkOptionsMap}
+                      employeeList={employeeList}
+                      loadLinkOptions={loadLabLinkOptions}
+                      emptyMessage={'No rows added yet. Click "+ Add Row" above.'}
+                    />
                   );
                 }} />
             )}
@@ -5093,68 +4410,30 @@ export function LabForm70Modal({ onClose, onSubmit, employeeList, setShowEmploye
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Recall Review"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Recall Review"...</span></span>
               </div>
             ) : (
               <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
                 linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
                 renderTable={tf => {
                   const childDoctype = tf.options;
-                  let childFields = getLabTableFields(childMetas[childDoctype] || []);
-                  if (childFields.length === 0) {
-                    childFields = [
-                      { fieldname: 'employee', label: 'Employee ID / Name', fieldtype: 'Link', options: 'Employee' }
-                    ];
-                  }
-                  const currentRows = tableData[tf.fieldname] || [];
-
+                  const rawChildFields = childMetas[childDoctype] || [];
+                  const childFields = rawChildFields.length > 0 ? rawChildFields : [{ fieldname: 'employee', label: 'Employee ID / Name', fieldtype: 'Link', options: 'Employee' }];
                   return (
-                    <div key={tf.fieldname} className="form-group" style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <label className="input-label" style={{ fontWeight: '700', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}><ClipboardList size={14} /><span>{tf.label}</span></label>
-                        <button type="button" className="secondary-btn" style={{ fontSize: '11px', padding: '4px 8px' }} onClick={() => addTableRow(tf.fieldname, childDoctype)} disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      {currentRows.length === 0 ? (
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px', border: '1px dashed var(--border-color)', borderRadius: '6px', textAlign: 'center' }}>
-                          No entries added yet. Click "+ Add Row" above.
-                        </div>
-                      ) : (
-                        <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                            <thead>
-                              <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                              <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                                {childFields.map(cf => (
-                                  <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                                ))}
-                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {currentRows.map((row, rIdx) => (
-                                <tr key={rIdx}>
-                                  {childFields.map(cf => (
-                                    <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                      <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                        onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                        linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                    </td>
-                                  ))}
-                                  <td style={{ padding: '4px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <button type="button" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }} onClick={() => removeTableRow(tf.fieldname, rIdx)} disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                      <Trash2 size={14} />
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
+                    <LabChildTable
+                      key={tf.fieldname}
+                      tableField={tf}
+                      childFields={childFields}
+                      rows={tableData[tf.fieldname] || []}
+                      parentDoc={formData}
+                      onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                      onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                      onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                      linkOptionsMap={linkOptionsMap}
+                      employeeList={employeeList}
+                      loadLinkOptions={loadLabLinkOptions}
+                      emptyMessage={'No entries added yet. Click "+ Add Row" above.'}
+                    />
                   );
                 }} />
             )}
@@ -5201,7 +4480,7 @@ export function LabForm12Modal({ onClose, onSubmit, employeeList, saving, prefil
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Autoclave Record"
+  // Fetch Meta Fields for DocType "Autoclave Record"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -5351,74 +4630,29 @@ export function LabForm12Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Autoclave Record"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Autoclave Record"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Autoclave Log Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || childMetas['Autoclave Log Detail'] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || childMetas['Autoclave Log Detail'] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    {rows.length === 0 ? (
-                      <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px', padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '6px' }}>
-                        No items added to autoclave log yet. Click "+ Add Row" above to record sterilization items.
-                      </div>
-                    ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                              {childFields.map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                              ))}
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx}>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ color: 'var(--danger)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={13} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No items added to autoclave log yet. Click "+ Add Row" above to record sterilization items.'}
+                  />
                 );
               }} />
             <FormFootnote doctype="Autoclave Record" defaultFormNo="Form 12" formTitle="Autoclave Sterilization Record Sheet" />
@@ -5468,7 +4702,7 @@ export function LabForm13Modal({ onClose, onSubmit, employeeList, saving, prefil
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Media Preparation Record"
+  // Fetch Meta Fields for DocType "Media Preparation Record"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -5632,74 +4866,29 @@ export function LabForm13Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Media Preparation Record"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Media Preparation Record"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Media Preparation Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || childMetas['Media Preparation Detail'] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || childMetas['Media Preparation Detail'] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    {rows.length === 0 ? (
-                      <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px', padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '6px' }}>
-                        No media batches added yet. Click "+ Add Row" above to record prepared media items.
-                      </div>
-                    ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                              {childFields.map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                              ))}
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx}>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ color: 'var(--danger)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={13} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No media batches added yet. Click "+ Add Row" above to record prepared media items.'}
+                  />
                 );
               }} />
             <FormFootnote doctype="Media Preparation Record" defaultFormNo="Form 13" formTitle="Media Preparation Record Sheet" />
@@ -5750,7 +4939,7 @@ export function LabForm64Modal({ onClose, onSubmit, employeeList, saving, prefil
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Rinse-Off Test for Raw Materials"
+  // Fetch Meta Fields for DocType "Rinse-Off Test for Raw Materials"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -5914,74 +5103,29 @@ export function LabForm64Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Rinse-Off Test for Raw Materials"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Rinse-Off Test for Raw Materials"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Rinse Off Test Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || childMetas['Rinse Off Test Detail'] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || childMetas['Rinse Off Test Detail'] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    {rows.length === 0 ? (
-                      <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px', padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '6px' }}>
-                        No rinse-off test readings added yet. Click "+ Add Row" above to record sample items.
-                      </div>
-                    ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                              {childFields.map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                              ))}
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx}>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ color: 'var(--danger)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={13} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No rinse-off test readings added yet. Click "+ Add Row" above to record sample items.'}
+                  />
                 );
               }} />
             <FormFootnote doctype="Rinse-Off Test for Raw Materials" defaultFormNo="Form 64" formTitle="Rinse-Off Test for Raw Materials" />
@@ -6030,7 +5174,7 @@ export function LabForm72Modal({ onClose, onSubmit, employeeList, saving, prefil
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Library Sample Record"
+  // Fetch Meta Fields for DocType "Library Sample Record"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -6192,74 +5336,29 @@ export function LabForm72Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Library Sample Record"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Library Sample Record"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Library Sample Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || childMetas['Library Sample Detail'] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || childMetas['Library Sample Detail'] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    {rows.length === 0 ? (
-                      <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px', padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '6px' }}>
-                        No library samples added yet. Click "+ Add Row" above to record sample items.
-                      </div>
-                    ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                              {childFields.map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                              ))}
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx}>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ color: 'var(--danger)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={13} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No library samples added yet. Click "+ Add Row" above to record sample items.'}
+                  />
                 );
               }} />
             <FormFootnote doctype="Library Sample Record" defaultFormNo="Form 72" formTitle="Library Sample Record" />
@@ -6314,7 +5413,7 @@ export function LabForm47Modal({ onClose, onSubmit, employeeList, saving, prefil
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Traceability of products"
+  // Fetch Meta Fields for DocType "Traceability of products"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -6480,74 +5579,29 @@ export function LabForm47Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Traceability of products"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Traceability of products"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Traceability Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || childMetas['Traceability Detail'] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || childMetas['Traceability Detail'] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    {rows.length === 0 ? (
-                      <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px', padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '6px' }}>
-                        No traceability details added yet. Click "+ Add Row" above to record item details.
-                      </div>
-                    ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                              {childFields.map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                              ))}
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx}>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ color: 'var(--danger)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={13} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No traceability details added yet. Click "+ Add Row" above to record item details.'}
+                  />
                 );
               }} />
             <FormFootnote doctype="Traceability of products" defaultFormNo="Form 47" formTitle="Traceability of products" />
@@ -6599,7 +5653,7 @@ export function LabForm39Modal({ onClose, onSubmit, employeeList, saving, prefil
     ]
   });
 
-  // Fetch Meta Fields from ERPNext DocType "Induction"
+  // Fetch Meta Fields for DocType "Induction"
   useEffect(() => {
     let isMounted = true;
     async function fetchMeta() {
@@ -6761,74 +5815,29 @@ export function LabForm39Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Induction"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Induction"...</span></span>
               </div>
             )}
             <LabMetadataFields isCreateMode={true} fields={fieldsList.map(field => field.fieldname === 'work_order' && prefilledWorkOrder ? { ...field, read_only: 1 } : field)} formData={formData} onChange={handleFieldChange}
               linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Induction Item Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || childMetas['Induction Item Detail'] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || childMetas['Induction Item Detail'] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                        + Add Row
-                      </button>
-                    </div>
-
-                    {rows.length === 0 ? (
-                      <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px', padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '6px' }}>
-                        No induction topics added yet. Click "+ Add Row" above to add checklist items.
-                      </div>
-                    ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                              {childFields.map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                              ))}
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx}>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                    <LabFieldControl field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }} value={row[cf.fieldname]} doc={row} parentDoc={formData}
-                                      onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap} employeeList={employeeList} loadLinkOptions={loadLabLinkOptions} />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ color: 'var(--danger)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}>
-                                    <Trash2 size={13} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No induction topics added yet. Click "+ Add Row" above to add checklist items.'}
+                  />
                 );
               }} />
             <FormFootnote doctype="Induction" defaultFormNo="Form 39" formTitle="Induction" />
@@ -7027,7 +6036,7 @@ export function LabForm16Modal({ onClose, onSubmit, employeeList, saving, prefil
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Container Loading Inspection"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Container Loading Inspection"...</span></span>
               </div>
             )}
             <LabMetadataFields
@@ -7040,76 +6049,22 @@ export function LabForm16Modal({ onClose, onSubmit, employeeList, saving, prefil
               loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Container Loading Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}
-                      >
-                        + Add Row
-                      </button>
-                    </div>
-
-                    {rows.length === 0 ? (
-                      <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px', padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '6px' }}>
-                        No inspection details added yet. Click "+ Add Row" above to record details.
-                      </div>
-                    ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                              {childFields.map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                              ))}
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx}>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                    <LabFieldControl
-                                      field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }}
-                                      value={row[cf.fieldname]}
-                                      doc={row}
-                                      parentDoc={formData}
-                                      onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap}
-                                      employeeList={employeeList}
-                                      loadLinkOptions={loadLabLinkOptions}
-                                    />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ color: 'var(--danger)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}
-                                  >
-                                    <Trash2 size={13} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No inspection details added yet. Click "+ Add Row" above to record details.'}
+                  />
                 );
               }}
             />
@@ -7321,7 +6276,7 @@ export function LabForm105Modal({ onClose, onSubmit, employeeList, saving, prefi
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '12px' }}>
             {loadingMeta && (
               <div style={{ padding: '8px 12px', backgroundColor: 'var(--bg-muted, #f3f4f6)', borderRadius: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "CSD RTD Line Start Sensory Evaluation"...</span></span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "CSD RTD Line Start Sensory Evaluation"...</span></span>
               </div>
             )}
             <LabMetadataFields
@@ -7334,76 +6289,22 @@ export function LabForm105Modal({ onClose, onSubmit, employeeList, saving, prefi
               loadLinkOptions={loadLabLinkOptions}
               renderTable={tf => {
                 const childDoctype = tf.options || 'Sensory Evaluation Detail';
-                const childFields = getLabTableFields(childMetas[childDoctype] || []);
-                const rows = tableData[tf.fieldname] || [];
-
+                const childFields = childMetas[childDoctype] || [];
                 return (
-                  <div key={tf.fieldname} style={{ border: '1px solid var(--border-color)', padding: '14px', borderRadius: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <h4 style={{ color: 'var(--accent)', margin: 0, fontSize: '13px' }}>
-                        {tf.label}
-                      </h4>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        style={{ fontSize: '11px', padding: '4px 10px' }}
-                        onClick={() => addTableRow(tf.fieldname, childDoctype)}
-                        disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}
-                      >
-                        + Add Row
-                      </button>
-                    </div>
-
-                    {rows.length === 0 ? (
-                      <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px', padding: '12px', border: '1px dashed var(--border-color)', borderRadius: '6px' }}>
-                        No sensory details added yet. Click "+ Add Row" above to record details.
-                      </div>
-                    ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                          <thead>
-                            <LabTableSections fields={childMetas[childDoctype] || childFields} visibleFields={childFields} leadingColumns={0} />
-                            <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                              {childFields.map(cf => (
-                                <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                              ))}
-                              <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((row, rIdx) => (
-                              <tr key={rIdx}>
-                                {childFields.map(cf => (
-                                  <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                    <LabFieldControl
-                                      field={{ ...cf, read_only: [1, '1', true].includes(tf.read_only) ? 1 : cf.read_only }}
-                                      value={row[cf.fieldname]}
-                                      doc={row}
-                                      parentDoc={formData}
-                                      onChange={value => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, value)}
-                                      linkOptionsMap={linkOptionsMap}
-                                      employeeList={employeeList}
-                                      loadLinkOptions={loadLabLinkOptions}
-                                    />
-                                  </td>
-                                ))}
-                                <td style={{ padding: '4px 6px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                  <button
-                                    type="button"
-                                    style={{ color: 'var(--danger)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
-                                    onClick={() => removeTableRow(tf.fieldname, rIdx)}
-                                    disabled={tf.read_only === 1 || tf.read_only === "1" || tf.read_only === true}
-                                  >
-                                    <Trash2 size={13} />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
+                  <LabChildTable
+                    key={tf.fieldname}
+                    tableField={tf}
+                    childFields={childFields}
+                    rows={tableData[tf.fieldname] || []}
+                    parentDoc={formData}
+                    onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                    onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                    onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                    linkOptionsMap={linkOptionsMap}
+                    employeeList={employeeList}
+                    loadLinkOptions={loadLabLinkOptions}
+                    emptyMessage={'No sensory details added yet. Click "+ Add Row" above to record details.'}
+                  />
                 );
               }}
             />

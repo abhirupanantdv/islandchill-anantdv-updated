@@ -3,6 +3,22 @@ import { frappe } from '../services/frappe';
 import { FormFootnote } from './LaboratoryTab';
 import { StageStatusBadge, StageAuditCard } from './StageAuditCard';
 import IncidentMarkerSection from './IncidentMarkerSection';
+import { LabChildTable } from './LabMetadataFields';
+import { normalizeLabField } from './labFieldMetadata';
+import { createLabLinkLoader } from './labLinkOptions';
+import { Download } from 'lucide-react';
+
+const loadMaintLinkOptions = createLabLinkLoader(frappe);
+
+const MAINT_WEIGHT_CHECK_FIELDS = [
+  { fieldname: 'date', label: 'Date', fieldtype: 'Date', reqd: 1, in_list_view: 1 },
+  { fieldname: 'checkedBy', label: 'Checked By', fieldtype: 'Link', options: 'Employee', reqd: 1, in_list_view: 1 },
+  { fieldname: 'verifiedBy', label: 'Verified By', fieldtype: 'Link', options: 'Employee', reqd: 1, in_list_view: 1 },
+  { fieldname: 'productDesc', label: 'Product Description', fieldtype: 'Data', in_list_view: 1 },
+  { fieldname: 'weight1', label: 'Weight 1', fieldtype: 'Float' },
+  { fieldname: 'weight2', label: 'Weight 2', fieldtype: 'Float' }
+];
+import { buildFilterSummary, deduplicateRecords, normalizeRecordDate, exportLogsToCsv } from '../utils/exportLogsCsv';
 import {
   Scale,
   X,
@@ -244,7 +260,7 @@ export function MaintForm88DynamicModal({ onClose, onSubmit, employeeList, handl
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Weight Check"...</span></span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Weight Check"...</span></span>
               </div>
             ) : (
               <>
@@ -412,7 +428,7 @@ export function MaintForm88DynamicModal({ onClose, onSubmit, employeeList, handl
                           )}
                           {isEmpTarget && showEmployeeDropdown && activeSearchField === sKey && employeeList?.length > 0 && (
                             <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '4px', maxHeight: '150px', overflowY: 'auto', zIndex: 1200, boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
-                              {employeeList.map(emp => {
+                              {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => {
                                 const empVal = `${emp.employee_name || emp.name} (${emp.name})`;
                                 return (
                                   <div
@@ -451,88 +467,23 @@ export function MaintForm88DynamicModal({ onClose, onSubmit, employeeList, handl
 
                 {tableFields.map(tf => {
                   const childDoctype = tf.options;
-                  const childFields = (childMetas[childDoctype] || []).filter(cf => cf.fieldtype !== 'Section Break' && cf.fieldtype !== 'Column Break' && cf.fieldtype !== 'Fold' && cf.hidden !== 1);
-                  const currentRows = tableData[tf.fieldname] || [];
+                  const childFields = (childMetas[childDoctype] || []).map(normalizeLabField);
 
                   return (
-                    <div key={tf.fieldname} className="form-group" style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <label className="input-label" style={{ fontWeight: '700', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}><ClipboardList size={14} /><span>{tf.label}</span></label>
-                        <button type="button" className="secondary-btn" style={{ fontSize: '11px', padding: '4px 8px' }} onClick={() => addTableRow(tf.fieldname, childDoctype)}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      {currentRows.length === 0 ? (
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px', border: '1px dashed var(--border-color)', borderRadius: '6px', textAlign: 'center' }}>
-                          No rows added yet. Click "+ Add Row" above.
-                        </div>
-                      ) : (
-                        <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                            <thead>
-                              <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                                {childFields.map(cf => (
-                                  <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                                ))}
-                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {currentRows.map((row, rIdx) => (
-                                <tr key={rIdx}>
-                                  {childFields.map(cf => (
-                                    <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                      {cf.fieldtype === 'Select' ? (
-                                        <select
-                                          className="text-input"
-                                          style={{ padding: '4px', fontSize: '11px' }}
-                                          value={row[cf.fieldname] || ''}
-                                          onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                        >
-                                          <option value="">-- Select --</option>
-                                          {parseSelectOptions(cf.options).map(opt => (
-                                            <option key={opt} value={opt}>{opt}</option>
-                                          ))}
-                                        </select>
-                                      ) : cf.fieldtype === 'Link' ? (
-                                        <>
-                                          <input
-                                            type="text"
-                                            list={`dl_m88_tbl_${cf.fieldname}_${rIdx}`}
-                                            className="text-input"
-                                            style={{ padding: '4px', fontSize: '11px' }}
-                                            value={row[cf.fieldname] || ''}
-                                            onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                          />
-                                          <datalist id={`dl_m88_tbl_${cf.fieldname}_${rIdx}`}>
-                                            {(linkOptionsMap[cf.options || 'Employee'] || []).map(opt => (
-                                              <option key={opt} value={opt} />
-                                            ))}
-                                          </datalist>
-                                        </>
-                                      ) : (
-                                        <input
-                                          type={cf.fieldtype === 'Date' ? 'date' : cf.fieldtype === 'Time' ? 'time' : (cf.fieldtype === 'Datetime' || cf.fieldtype === 'Date Time') ? 'datetime-local' : cf.fieldtype === 'Float' || cf.fieldtype === 'Int' ? 'number' : 'text'}
-                                          className="text-input"
-                                          style={{ padding: '4px', fontSize: '11px' }}
-                                          value={row[cf.fieldname] || ((cf.fieldtype === 'Datetime' || cf.fieldtype === 'Date Time') ? (new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)) : '')}
-                                          onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                        />
-                                      )}
-                                    </td>
-                                  ))}
-                                  <td style={{ padding: '4px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <button type="button" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }} onClick={() => removeTableRow(tf.fieldname, rIdx)}>
-                                      <Trash2 size={14} />
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
+                    <div key={tf.fieldname} style={{ marginTop: '12px' }}>
+                      <LabChildTable
+                        tableField={tf}
+                        childFields={childFields}
+                        rows={tableData[tf.fieldname] || []}
+                        parentDoc={formData}
+                        onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                        onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                        onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                        linkOptionsMap={linkOptionsMap}
+                        employeeList={employeeList}
+                        loadLinkOptions={loadMaintLinkOptions}
+                        emptyMessage={'No rows added yet. Click "+ Add Row" above.'}
+                      />
                     </div>
                   );
                 })}
@@ -741,7 +692,7 @@ export function MaintForm107Modal({ onClose, onSubmit, employeeList, handleSearc
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Hourly Weight Check Form"...</span></span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Hourly Weight Check Form"...</span></span>
               </div>
             ) : (
               <>
@@ -891,7 +842,7 @@ export function MaintForm107Modal({ onClose, onSubmit, employeeList, handleSearc
                           )}
                           {isEmpTarget && showEmployeeDropdown && activeSearchField === sKey && employeeList?.length > 0 && (
                             <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '4px', maxHeight: '150px', overflowY: 'auto', zIndex: 1200, boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
-                              {employeeList.map(emp => {
+                              {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => {
                                 const empVal = `${emp.employee_name || emp.name} (${emp.name})`;
                                 return (
                                   <div
@@ -930,88 +881,23 @@ export function MaintForm107Modal({ onClose, onSubmit, employeeList, handleSearc
 
                 {tableFields.map(tf => {
                   const childDoctype = tf.options;
-                  const childFields = (childMetas[childDoctype] || []).filter(cf => cf.fieldtype !== 'Section Break' && cf.fieldtype !== 'Column Break' && cf.fieldtype !== 'Fold' && cf.hidden !== 1);
-                  const currentRows = tableData[tf.fieldname] || [];
+                  const childFields = (childMetas[childDoctype] || []).map(normalizeLabField);
 
                   return (
-                    <div key={tf.fieldname} className="form-group" style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <label className="input-label" style={{ fontWeight: '700', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}><ClipboardList size={14} /><span>{tf.label}</span></label>
-                        <button type="button" className="secondary-btn" style={{ fontSize: '11px', padding: '4px 8px' }} onClick={() => addTableRow(tf.fieldname, childDoctype)}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      {currentRows.length === 0 ? (
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px', border: '1px dashed var(--border-color)', borderRadius: '6px', textAlign: 'center' }}>
-                          No rows added yet. Click "+ Add Row" above.
-                        </div>
-                      ) : (
-                        <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                            <thead>
-                              <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                                {childFields.map(cf => (
-                                  <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                                ))}
-                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {currentRows.map((row, rIdx) => (
-                                <tr key={rIdx}>
-                                  {childFields.map(cf => (
-                                    <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                      {cf.fieldtype === 'Select' ? (
-                                        <select
-                                          className="text-input"
-                                          style={{ padding: '4px', fontSize: '11px' }}
-                                          value={row[cf.fieldname] || ''}
-                                          onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                        >
-                                          <option value="">-- Select --</option>
-                                          {parseSelectOptions(cf.options).map(opt => (
-                                            <option key={opt} value={opt}>{opt}</option>
-                                          ))}
-                                        </select>
-                                      ) : cf.fieldtype === 'Link' ? (
-                                        <>
-                                          <input
-                                            type="text"
-                                            list={`dl_m107_tbl_${cf.fieldname}_${rIdx}`}
-                                            className="text-input"
-                                            style={{ padding: '4px', fontSize: '11px' }}
-                                            value={row[cf.fieldname] || ''}
-                                            onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                          />
-                                          <datalist id={`dl_m107_tbl_${cf.fieldname}_${rIdx}`}>
-                                            {(linkOptionsMap[cf.options || 'Employee'] || []).map(opt => (
-                                              <option key={opt} value={opt} />
-                                            ))}
-                                          </datalist>
-                                        </>
-                                      ) : (
-                                        <input
-                                          type={cf.fieldtype === 'Date' ? 'date' : cf.fieldtype === 'Time' ? 'time' : (cf.fieldtype === 'Datetime' || cf.fieldtype === 'Date Time') ? 'datetime-local' : cf.fieldtype === 'Float' || cf.fieldtype === 'Int' ? 'number' : 'text'}
-                                          className="text-input"
-                                          style={{ padding: '4px', fontSize: '11px' }}
-                                          value={row[cf.fieldname] || ((cf.fieldtype === 'Datetime' || cf.fieldtype === 'Date Time') ? (new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)) : '')}
-                                          onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                        />
-                                      )}
-                                    </td>
-                                  ))}
-                                  <td style={{ padding: '4px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <button type="button" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }} onClick={() => removeTableRow(tf.fieldname, rIdx)}>
-                                      <Trash2 size={14} />
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
+                    <div key={tf.fieldname} style={{ marginTop: '12px' }}>
+                      <LabChildTable
+                        tableField={tf}
+                        childFields={childFields}
+                        rows={tableData[tf.fieldname] || []}
+                        parentDoc={formData}
+                        onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                        onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                        onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                        linkOptionsMap={linkOptionsMap}
+                        employeeList={employeeList}
+                        loadLinkOptions={loadMaintLinkOptions}
+                        emptyMessage={'No rows added yet. Click "+ Add Row" above.'}
+                      />
                     </div>
                   );
                 })}
@@ -1105,78 +991,19 @@ export function MaintWeightCheckModal({ onClose, onSubmit, employeeList, handleS
               <strong>Weight Check frequency:</strong> Weight Check frequency is twice per Day.
             </div>
 
-            <table className="custom-table" style={{ width: '100%', fontSize: '11px' }}>
-              <thead>
-                <tr style={{ backgroundColor: '#f3f4f6' }}>
-                  <th style={{ width: '50px' }}>Slot</th>
-                  <th style={{ width: '110px' }}>Date</th>
-                  <th style={{ width: '160px' }}>Checked By *</th>
-                  <th style={{ width: '160px' }}>Verified By *</th>
-                  <th>Product Description</th>
-                  <th style={{ width: '80px' }}>Weight 1</th>
-                  <th style={{ width: '80px' }}>Weight 2</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, idx) => (
-                  <tr key={idx}>
-                    <td style={{ textAlign: 'center' }}><strong>#{idx + 1}</strong></td>
-                    <td>
-                      <input type="date" className="form-input" style={{ height: '28px' }} required min={new Date().toISOString().split('T')[0]} value={row.date} onChange={e => handleRowChange(idx, 'date', e.target.value)} />
-                    </td>
-                    <td style={{ position: 'relative' }}>
-                      <input
-                        type="text"
-                        className="form-input"
-                        style={{ height: '28px' }}
-                        required
-                        placeholder="Search Checked By..."
-                        value={row.checkedBy}
-                        onChange={(e) => { handleRowChange(idx, 'checkedBy', e.target.value); handleSearchEmployees(e.target.value, `weightCheckedBy-${idx}`); }}
-                      />
-                      {showEmployeeDropdown && activeSearchField === `weightCheckedBy-${idx}` && (
-                        <div className="autocomplete-dropdown">
-                          {employeeList.map(emp => (
-                            <div key={emp.name} className="dropdown-item" onClick={() => { handleRowChange(idx, 'checkedBy', `${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                              {emp.employee_name || emp.name}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ position: 'relative' }}>
-                      <input
-                        type="text"
-                        className="form-input"
-                        style={{ height: '28px' }}
-                        required
-                        placeholder="Search Verified By..."
-                        value={row.verifiedBy}
-                        onChange={(e) => { handleRowChange(idx, 'verifiedBy', e.target.value); handleSearchEmployees(e.target.value, `weightVerifiedBy-${idx}`); }}
-                      />
-                      {showEmployeeDropdown && activeSearchField === `weightVerifiedBy-${idx}` && (
-                        <div className="autocomplete-dropdown">
-                          {employeeList.map(emp => (
-                            <div key={emp.name} className="dropdown-item" onClick={() => { handleRowChange(idx, 'verifiedBy', `${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                              {emp.employee_name || emp.name}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <input type="text" className="form-input" style={{ height: '28px' }} value={row.productDesc} onChange={e => handleRowChange(idx, 'productDesc', e.target.value)} />
-                    </td>
-                    <td>
-                      <input type="number" className="form-input" style={{ height: '28px' }} value={row.weight1} onChange={e => handleRowChange(idx, 'weight1', e.target.value)} />
-                    </td>
-                    <td>
-                      <input type="number" className="form-input" style={{ height: '28px' }} value={row.weight2} onChange={e => handleRowChange(idx, 'weight2', e.target.value)} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <LabChildTable
+              tableField={{ fieldname: 'weight_checks', label: 'Weight Check Slots', fieldtype: 'Table' }}
+              childFields={MAINT_WEIGHT_CHECK_FIELDS}
+              rows={rows}
+              parentDoc={{}}
+              onAddRow={() => {}}
+              onRemoveRow={() => {}}
+              onRowChange={handleRowChange}
+              employeeList={employeeList}
+              loadLinkOptions={loadMaintLinkOptions}
+              allowAdd={false}
+              allowRemove={false}
+            />
             <div className="form-group" style={{ marginTop: '12px' }}>
               <label style={{ fontSize: '11px', fontWeight: '600' }}>Overall Comments / Remarks</label>
               <textarea
@@ -1288,9 +1115,9 @@ export function MaintBreakdownModal({ onClose, onSubmit, employeeList, handleSea
                   />
                   {showEmployeeDropdown && activeSearchField === 'breakdownRequestor' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div key={emp.name} className="dropdown-item" onClick={() => { setRequestorName(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                          {emp.employee_name || emp.name}
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -1338,9 +1165,9 @@ export function MaintBreakdownModal({ onClose, onSubmit, employeeList, handleSea
                   />
                   {showEmployeeDropdown && activeSearchField === 'breakdownCheckedSV' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div key={emp.name} className="dropdown-item" onClick={() => { setCheckedBySV(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                          {emp.employee_name || emp.name}
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -1357,9 +1184,9 @@ export function MaintBreakdownModal({ onClose, onSubmit, employeeList, handleSea
                   />
                   {showEmployeeDropdown && activeSearchField === 'breakdownApprovedFM' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div key={emp.name} className="dropdown-item" onClick={() => { setApprovedByFM(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                          {emp.employee_name || emp.name}
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -1383,9 +1210,9 @@ export function MaintBreakdownModal({ onClose, onSubmit, employeeList, handleSea
                   />
                   {showEmployeeDropdown && activeSearchField === 'breakdownReceivedBy' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div key={emp.name} className="dropdown-item" onClick={() => { setReceivedBy(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                          {emp.employee_name || emp.name}
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -1431,9 +1258,9 @@ export function MaintBreakdownModal({ onClose, onSubmit, employeeList, handleSea
                   />
                   {showEmployeeDropdown && activeSearchField === 'breakdownRepairedBy' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div key={emp.name} className="dropdown-item" onClick={() => { setRepairedDoneBy(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                          {emp.employee_name || emp.name}
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -1450,9 +1277,9 @@ export function MaintBreakdownModal({ onClose, onSubmit, employeeList, handleSea
                   />
                   {showEmployeeDropdown && activeSearchField === 'breakdownApprovedMM' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div key={emp.name} className="dropdown-item" onClick={() => { setApprovedByMM(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                          {emp.employee_name || emp.name}
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -1487,9 +1314,9 @@ export function MaintBreakdownModal({ onClose, onSubmit, employeeList, handleSea
                   />
                   {showEmployeeDropdown && activeSearchField === 'breakdownCheckedProdSV' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div key={emp.name} className="dropdown-item" onClick={() => { setCheckedByProdSV(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                          {emp.employee_name || emp.name}
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -1506,9 +1333,9 @@ export function MaintBreakdownModal({ onClose, onSubmit, employeeList, handleSea
                   />
                   {showEmployeeDropdown && activeSearchField === 'breakdownApprovedProdFM' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div key={emp.name} className="dropdown-item" onClick={() => { setApprovedByProdFM(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
-                          {emp.employee_name || emp.name}
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -1712,7 +1539,7 @@ export function MaintPMRequestModal({ onClose, onSubmit, employeeList, handleSea
           <div className="modal-content" style={{ maxHeight: '75vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px', fontSize: '12px' }}>
             {loadingMeta ? (
               <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: '600' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically from ERPNext DocType "Preventive Maintenance Request"...</span></span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Loader2 size={14} className="spin" /><span>Syncing meta fields dynamically for DocType "Preventive Maintenance Request"...</span></span>
               </div>
             ) : (
               <>
@@ -1885,7 +1712,7 @@ export function MaintPMRequestModal({ onClose, onSubmit, employeeList, handleSea
                               )}
                               {isEmpTarget && showEmployeeDropdown && activeSearchField === sKey && employeeList?.length > 0 && (
                                 <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, backgroundColor: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '4px', maxHeight: '150px', overflowY: 'auto', zIndex: 1200, boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
-                                  {employeeList.map(emp => {
+                                  {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => {
                                     const empVal = `${emp.employee_name || emp.name} (${emp.name})`;
                                     return (
                                       <div
@@ -1981,88 +1808,23 @@ export function MaintPMRequestModal({ onClose, onSubmit, employeeList, handleSea
                 {/* Child Tables Section */}
                 {tableFields.map(tf => {
                   const childDoctype = tf.options;
-                  const childFields = (childMetas[childDoctype] || []).filter(cf => cf.fieldtype !== 'Section Break' && cf.fieldtype !== 'Column Break' && cf.fieldtype !== 'Fold' && cf.hidden !== 1);
-                  const currentRows = tableData[tf.fieldname] || [];
+                  const childFields = (childMetas[childDoctype] || []).map(normalizeLabField);
 
                   return (
-                    <div key={tf.fieldname} className="form-group" style={{ marginTop: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <label className="input-label" style={{ fontWeight: '700', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}><ClipboardList size={14} /><span>{tf.label}</span></label>
-                        <button type="button" className="secondary-btn" style={{ fontSize: '11px', padding: '4px 8px' }} onClick={() => addTableRow(tf.fieldname, childDoctype)}>
-                          + Add Row
-                        </button>
-                      </div>
-
-                      {currentRows.length === 0 ? (
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px', border: '1px dashed var(--border-color)', borderRadius: '6px', textAlign: 'center' }}>
-                          No rows added yet. Click "+ Add Row" above.
-                        </div>
-                      ) : (
-                        <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                            <thead>
-                              <tr style={{ backgroundColor: '#f1f5f9', textAlign: 'left' }}>
-                                {childFields.map(cf => (
-                                  <th key={cf.fieldname} style={{ padding: '6px 8px', border: '1px solid #cbd5e1' }}>{cf.label}</th>
-                                ))}
-                                <th style={{ padding: '6px 8px', border: '1px solid #cbd5e1', width: '40px' }}>Action</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {currentRows.map((row, rIdx) => (
-                                <tr key={rIdx}>
-                                  {childFields.map(cf => (
-                                    <td key={cf.fieldname} style={{ padding: '4px 6px', border: '1px solid #cbd5e1' }}>
-                                      {cf.fieldtype === 'Select' ? (
-                                        <select
-                                          className="form-input"
-                                          style={{ padding: '4px', fontSize: '11px' }}
-                                          value={row[cf.fieldname] || ''}
-                                          onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                        >
-                                          <option value="">-- Select --</option>
-                                          {parseSelectOptions(cf.options).map(opt => (
-                                            <option key={opt} value={opt}>{opt}</option>
-                                          ))}
-                                        </select>
-                                      ) : cf.fieldtype === 'Link' ? (
-                                        <>
-                                          <input
-                                            type="text"
-                                            list={`dl_pmr_tbl_${cf.fieldname}_${rIdx}`}
-                                            className="form-input"
-                                            style={{ padding: '4px', fontSize: '11px' }}
-                                            value={row[cf.fieldname] || ''}
-                                            onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                          />
-                                          <datalist id={`dl_pmr_tbl_${cf.fieldname}_${rIdx}`}>
-                                            {(linkOptionsMap[cf.options || 'Employee'] || []).map(opt => (
-                                              <option key={opt} value={opt} />
-                                            ))}
-                                          </datalist>
-                                        </>
-                                      ) : (
-                                        <input
-                                          type={cf.fieldtype === 'Date' ? 'date' : cf.fieldtype === 'Time' ? 'time' : (cf.fieldtype === 'Datetime' || cf.fieldtype === 'Date Time') ? 'datetime-local' : cf.fieldtype === 'Float' || cf.fieldtype === 'Int' ? 'number' : 'text'}
-                                          className="form-input"
-                                          style={{ padding: '4px', fontSize: '11px' }}
-                                          value={row[cf.fieldname] || ''}
-                                          onChange={e => handleTableInputChange(tf.fieldname, rIdx, cf.fieldname, e.target.value)}
-                                        />
-                                      )}
-                                    </td>
-                                  ))}
-                                  <td style={{ padding: '4px', border: '1px solid #cbd5e1', textAlign: 'center' }}>
-                                    <button type="button" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }} onClick={() => removeTableRow(tf.fieldname, rIdx)}>
-                                      <Trash2 size={14} />
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
+                    <div key={tf.fieldname} style={{ marginTop: '12px' }}>
+                      <LabChildTable
+                        tableField={tf}
+                        childFields={childFields}
+                        rows={tableData[tf.fieldname] || []}
+                        parentDoc={formData}
+                        onAddRow={() => addTableRow(tf.fieldname, childDoctype)}
+                        onRemoveRow={rIdx => removeTableRow(tf.fieldname, rIdx)}
+                        onRowChange={(rIdx, fieldname, value) => handleTableInputChange(tf.fieldname, rIdx, fieldname, value)}
+                        linkOptionsMap={linkOptionsMap}
+                        employeeList={employeeList}
+                        loadLinkOptions={loadMaintLinkOptions}
+                        emptyMessage={'No rows added yet. Click "+ Add Row" above.'}
+                      />
                     </div>
                   );
                 })}
@@ -2473,6 +2235,11 @@ export default function MaintenanceTab({
   const [dashStats, setDashStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [historyWOFilter, setHistoryWOFilter] = useState('all');
+  const [historyFromDate, setHistoryFromDate] = useState('');
+  const [historyToDate, setHistoryToDate] = useState('');
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(25);
+  const [historyServerLimit, setHistoryServerLimit] = useState(100);
+  const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
   const [erpHistory, setErpHistory] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [checklistSearch, setChecklistSearch] = useState('');
@@ -2497,7 +2264,7 @@ export default function MaintenanceTab({
     const conn = frappe.getConnectionSettings();
     if (!conn.isLive) return;
     setHistoryLoading(true);
-    frappe.getMaintenanceLogHistory(historyWOFilter === 'all' ? null : historyWOFilter)
+    frappe.getMaintenanceLogHistory(historyWOFilter === 'all' ? null : historyWOFilter, historyServerLimit)
       .then(data => setErpHistory(data))
       .finally(() => setHistoryLoading(false));
   }, [historyWOFilter]);
@@ -3221,6 +2988,89 @@ export default function MaintenanceTab({
               <option value="Weight Check">Weight Check</option>
               <option value="Machine Breakdown">Machine Breakdown</option>
             </select>
+            <input
+              type="date"
+              className="form-input"
+              style={{ width: '130px', height: '34px', padding: '5px 8px', fontSize: '12px' }}
+              value={historyFromDate}
+              onChange={(e) => { setHistoryFromDate(e.target.value); setMaintPage(1); }}
+              title="From Date"
+            />
+            <input
+              type="date"
+              className="form-input"
+              style={{ width: '130px', height: '34px', padding: '5px 8px', fontSize: '12px' }}
+              value={historyToDate}
+              onChange={(e) => { setHistoryToDate(e.target.value); setMaintPage(1); }}
+              title="To Date"
+            />
+            {(maintSearchQuery || maintFilterEquipment !== 'All' || historyWOFilter !== 'all' || historyFromDate || historyToDate) && (
+              <button
+                type="button"
+                className="secondary-btn"
+                style={{ height: '34px', padding: '0 10px', fontSize: '11px' }}
+                onClick={() => {
+                  setMaintSearchQuery('');
+                  setMaintFilterEquipment('All');
+                  setHistoryWOFilter('all');
+                  setHistoryFromDate('');
+                  setHistoryToDate('');
+                  setMaintPage(1);
+                }}
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary-btn"
+              disabled={!erpHistory || erpHistory.length === 0}
+              style={{ height: '34px', padding: '0 12px', fontSize: '11px', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              onClick={async () => {
+                const fullData = await frappe.getMaintenanceLogHistory(historyWOFilter === 'all' ? null : historyWOFilter, 5000);
+                const source = Array.isArray(fullData) && fullData.length > 0 ? fullData : (erpHistory || []);
+                const exportRows = deduplicateRecords(source)
+                  .filter(rec => {
+                    if (maintSearchQuery) {
+                      const q = maintSearchQuery.toLowerCase();
+                      const hit = (rec.name || '').toLowerCase().includes(q) ||
+                        (rec.equipment || '').toLowerCase().includes(q) ||
+                        (rec.work_order || '').toLowerCase().includes(q);
+                      if (!hit) return false;
+                    }
+                    if (maintFilterEquipment !== 'All' && rec.equipment !== maintFilterEquipment) return false;
+                    const recDate = normalizeRecordDate(rec);
+                    if (historyFromDate && (!recDate || recDate < historyFromDate)) return false;
+                    if (historyToDate && (!recDate || recDate > historyToDate)) return false;
+                    return true;
+                  });
+                const summary = buildFilterSummary({
+                  search: maintSearchQuery,
+                  formType: maintFilterEquipment,
+                  workOrder: historyWOFilter === 'all' ? 'All' : historyWOFilter,
+                  fromDate: historyFromDate,
+                  toDate: historyToDate
+                });
+                exportLogsToCsv(
+                  exportRows,
+                  'maintenance_logs',
+                  [
+                    { label: 'Record ID', getValue: r => r.name || r.id || '' },
+                    { label: 'Equipment', key: 'equipment' },
+                    { label: 'Area', key: 'area' },
+                    { label: 'Work Order', key: 'work_order' },
+                    { label: 'Operator', key: 'operator' },
+                    { label: 'Supervisor', key: 'supervisor' },
+                    { label: 'Workflow Status', getValue: r => r.workflow_state || r.status || '' },
+                    { label: 'Date', getValue: r => String(r.date || r.creation || '').split('.')[0] }
+                  ],
+                  summary
+                );
+              }}
+            >
+              <Download size={13} />
+              <span>Export Report</span>
+            </button>
           </div>
         </div>
 
@@ -3250,7 +3100,7 @@ export default function MaintenanceTab({
                   </tr>
                 </thead>
                 <tbody>
-                  {erpHistory
+                  {deduplicateRecords(erpHistory)
                     .filter(rec => {
                       if (!maintSearchQuery) return true;
                       const q = maintSearchQuery.toLowerCase();
@@ -3259,7 +3109,13 @@ export default function MaintenanceTab({
                         (rec.work_order || '').toLowerCase().includes(q);
                     })
                     .filter(rec => maintFilterEquipment === 'All' || rec.equipment === maintFilterEquipment)
-                    .slice((maintPage - 1) * 20, maintPage * 20)
+                    .filter(rec => {
+                      const recDate = normalizeRecordDate(rec);
+                      if (historyFromDate && (!recDate || recDate < historyFromDate)) return false;
+                      if (historyToDate && (!recDate || recDate > historyToDate)) return false;
+                      return true;
+                    })
+                    .slice(0, visibleHistoryCount)
                     .map(rec => (
                       <tr
                         key={rec.name}
@@ -3321,11 +3177,35 @@ export default function MaintenanceTab({
                   }
                 </tbody>
               </table>
-              {/* Pagination */}
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', marginTop: '16px' }}>
-                <button type="button" className="secondary-btn" disabled={maintPage === 1} onClick={() => setMaintPage(p => Math.max(1, p - 1))}>◀ Prev</button>
-                <span style={{ fontSize: '13px', fontWeight: '600' }}>Page {maintPage}</span>
-                <button type="button" className="secondary-btn" disabled={erpHistory.length < 20} onClick={() => setMaintPage(p => p + 1)}>Next</button>
+              {/* Load More (25 per batch) */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px', flexWrap: 'wrap', gap: '10px' }}>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Showing {Math.min(visibleHistoryCount, (erpHistory || []).length)} of {(erpHistory || []).length} loaded records
+                </span>
+                {(visibleHistoryCount < (erpHistory || []).length || (erpHistory || []).length >= historyServerLimit) && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    disabled={loadingMoreHistory}
+                    onClick={async () => {
+                      const nextVis = visibleHistoryCount + 25;
+                      setVisibleHistoryCount(nextVis);
+                      if (nextVis > historyServerLimit) {
+                        const nextLim = historyServerLimit + 100;
+                        setLoadingMoreHistory(true);
+                        try {
+                          const data = await frappe.getMaintenanceLogHistory(historyWOFilter === 'all' ? null : historyWOFilter, nextLim);
+                          if (Array.isArray(data)) setErpHistory(data);
+                          setHistoryServerLimit(nextLim);
+                        } finally {
+                          setLoadingMoreHistory(false);
+                        }
+                      }
+                    }}
+                  >
+                    {loadingMoreHistory ? 'Loading...' : 'Load More (+25)'}
+                  </button>
+                )}
               </div>
             </div>
           )

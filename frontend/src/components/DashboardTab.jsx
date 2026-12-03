@@ -1124,7 +1124,7 @@ export default function DashboardTab({
               <span>Real-Time Work Order Monitor</span>
             </h3>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-              Active and scheduled production runs synced from ERPNext
+              Active and scheduled production runs synced 
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

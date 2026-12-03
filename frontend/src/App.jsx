@@ -50,8 +50,12 @@ import MaintenanceTab, { MaintWeightCheckModal, MaintBreakdownModal, MaintForm10
 import DailyMaintenanceChecklistModal from './components/DailyMaintenanceChecklistModal';
 import SafetyTab, { SafetyIncidentFormModal, SafetyFirstAidFormModal, SafetySwabFormModal, SafetyReportViewerModal, SafetyForm37Modal } from './components/SafetyTab';
 import LaboratoryTab, { LaboratoryFormModal, LabReportViewerModal } from './components/LaboratoryTab';
+import MovedOperationalFormsSection from './components/MovedOperationalFormsSection';
+import { deduplicateRecords } from './utils/exportLogsCsv';
+import { ALL_LAB_FORM_TEMPLATES, QUALITY_ASSURANCE_FORM_IDS, matchesLabFormTemplate } from './components/labFormCatalog';
 import CleaningTab, { CleaningFormModal, CleaningRecordDetailModal, CLEANING_TEMPLATES } from './components/CleaningTab';
 import ReportsTab from './components/ReportsTab';
+import WorkOrderReportsTab from './components/WorkOrderReportsTab';
 import ApprovalsTab from './components/ApprovalsTab';
 import line1 from "../public/line1.png"
 import line2 from "../public/line2.png"
@@ -293,7 +297,7 @@ const WORKFLOW_STAGES = [
     name: 'Dispatch Store',
     icon: 'truck',
     dept: 'Warehouse',
-    desc: 'Staging in Finished Goods warehouse and real-time Stock Entry creation in Frappe ERPNext for dispatch and logistics.',
+    desc: 'Staging in Finished Goods warehouse and real-time Stock Entry creation in Frappe for dispatch and logistics.',
     metrics: 'Status: Sync Complete',
     telemetry: [
       { icon: 'package', label: 'FG Staged Qty', value: '12,000 units' },
@@ -303,7 +307,7 @@ const WORKFLOW_STAGES = [
     activities: [
       'Finished Goods stock receipt',
       'Forklift rack placement',
-      'Frappe ERPNext stock update',
+      'Frappe stock update',
       'Shipping container loading',
       'Dispatch manifest sign-off'
     ],
@@ -531,20 +535,32 @@ const getNowDateTimeLocal = () => {
   return localISOTime;
 };
 
-const FIJI_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Pacific/Fiji',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hourCycle: 'h23'
-});
+let activeSystemTimeZone = 'Pacific/Fiji';
+const _tzFormatters = {};
+const getSystemDateTimeFormatter = (tz = activeSystemTimeZone) => {
+  const zone = tz || 'Pacific/Fiji';
+  if (!_tzFormatters[zone]) {
+    try {
+      _tzFormatters[zone] = new Intl.DateTimeFormat('en-CA', {
+        timeZone: zone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23'
+      });
+    } catch {
+      return getSystemDateTimeFormatter('Pacific/Fiji');
+    }
+  }
+  return _tzFormatters[zone];
+};
 
 const getFijiNowDateTime = (date = new Date()) => {
   const parts = Object.fromEntries(
-    FIJI_DATE_TIME_FORMATTER.formatToParts(date)
+    getSystemDateTimeFormatter().formatToParts(date)
       .filter(({ type }) => type !== 'literal')
       .map(({ type, value }) => [type, value])
   );
@@ -557,6 +573,18 @@ const getFijiNowDateTime = (date = new Date()) => {
 
 function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [systemTimeZone, setSystemTimeZone] = useState(activeSystemTimeZone);
+
+  useEffect(() => {
+    let cancelled = false;
+    frappe.getSystemTimezone().then((tz) => {
+      if (!cancelled && tz) {
+        activeSystemTimeZone = tz;
+        setSystemTimeZone(tz);
+      }
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   // Authentication & Connection States
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -645,7 +673,7 @@ function App() {
         }
 
         const existing = frappe.getConnectionSettings();
-        const roleLabel = session.isAdmin ? 'ERPNext Administrator' : 'IslandChill MES User';
+        const roleLabel = session.isAdmin ? 'System Administrator' : 'IslandChill MES User';
         frappe.setConnectionSettings({
           ...existing,
           isLive: true,
@@ -694,7 +722,9 @@ function App() {
   useEffect(() => {
     if (isLoggedIn && portalPermissions && Array.isArray(portalPermissions.allowed_pages) && !portalPermissions.allowed_pages.includes('*')) {
       const isAllowed = portalPermissions.allowed_pages.includes(currentTab) ||
-        (currentTab === 'dashboard' && portalPermissions.allowed_pages.includes('dashboard-new'));
+        (currentTab === 'dashboard' && portalPermissions.allowed_pages.includes('dashboard-new')) ||
+        (currentTab === 'quality-assurance' && portalPermissions.allowed_pages.includes('laboratory')) ||
+        (currentTab === 'work-order-reports' && portalPermissions.allowed_pages.includes('reports'));
       if (!isAllowed) {
         const fallbackTab = portalPermissions.allowed_pages[0] || 'dashboard';
         setCurrentTab(fallbackTab);
@@ -968,7 +998,7 @@ function App() {
           setBomList([]);
         }
       } catch (err) {
-        console.error("Failed to load BOMs from ERPNext:", err);
+        console.error("Failed to load BOMs :", err);
         setBomList([]);
       } finally {
         setBomLoading(false);
@@ -1474,7 +1504,7 @@ function App() {
     setLabPage(1);
   }, [labSearchQuery, labFilterType]);
 
-  // Cleaning & Sanitation states - single source of truth from ERPNext DB
+  // Cleaning & Sanitation states - single source of truth  DB
   const [cleaningRecords, setCleaningRecords] = useState([]);
   const [activeCleaningForm, setActiveCleaningForm] = useState(null);
   const [viewingCleaningRecord, setViewingCleaningRecord] = useState(null);
@@ -1483,48 +1513,59 @@ function App() {
   const [cleaningPage, setCleaningPage] = useState(1);
   const [cleaningSaving, setCleaningSaving] = useState(false);
 
-  const loadCleaningRecordsFromERP = async () => {
-    if (!isLoggedIn) return;
+  const loadCleaningRecordsFromERP = async (limit = 200) => {
+    if (!isLoggedIn) return [];
     try {
-      const liveRecords = await frappe.fetchAllCleaningRecords();
+      const liveRecords = await frappe.fetchAllCleaningRecords(limit);
       if (liveRecords && Array.isArray(liveRecords)) {
-        setCleaningRecords(liveRecords);
+        const deduped = deduplicateRecords(liveRecords);
+        setCleaningRecords(deduped);
+        return deduped;
       }
     } catch (e) {
       console.error('Failed to load live cleaning records:', e);
     }
+    return [];
   };
 
-  const loadLaboratoryRecordsFromERP = async () => {
-    if (!isLoggedIn) return;
+  const loadLaboratoryRecordsFromERP = async (limit = 200) => {
+    if (!isLoggedIn) return [];
     try {
-      const liveRecords = await frappe.fetchAllLaboratoryRecords();
+      const liveRecords = await frappe.fetchAllLaboratoryRecords(limit);
       if (liveRecords && Array.isArray(liveRecords)) {
+        let merged = deduplicateRecords(liveRecords);
         setLaboratoryRecords(prev => {
           const liveIds = new Set(liveRecords.map(r => r.id));
           const localOnly = (prev || []).filter(r => r.id && !liveIds.has(r.id) && !r.name);
-          return [...liveRecords, ...localOnly];
+          merged = deduplicateRecords([...liveRecords, ...localOnly]);
+          return merged;
         });
+        return merged;
       }
     } catch (e) {
       console.error('Failed to load live laboratory records:', e);
     }
+    return [];
   };
 
-  const loadSafetyRecordsFromERP = async () => {
-    if (!isLoggedIn) return;
+  const loadSafetyRecordsFromERP = async (limit = 200) => {
+    if (!isLoggedIn) return [];
     try {
-      const liveRecords = await frappe.fetchAllSafetyRecords();
+      const liveRecords = await frappe.fetchAllSafetyRecords(limit);
       if (liveRecords && Array.isArray(liveRecords)) {
+        let merged = deduplicateRecords(liveRecords);
         setSafetyRecords(prev => {
           const liveIds = new Set(liveRecords.map(r => r.id));
           const localOnly = (prev || []).filter(r => r.id && !liveIds.has(r.id) && !r.name);
-          return [...liveRecords, ...localOnly];
+          merged = deduplicateRecords([...liveRecords, ...localOnly]);
+          return merged;
         });
+        return merged;
       }
     } catch (e) {
       console.error('Failed to load live safety records:', e);
     }
+    return [];
   };
 
   useEffect(() => {
@@ -1929,8 +1970,8 @@ function App() {
             newId = response.name;
           }
         } catch (err) {
-          console.error(`Failed to save ${doctype} to ERPNext:`, err);
-          showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+          console.error(`Failed to save ${doctype} :`, err);
+          showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
         }
       }
 
@@ -2019,8 +2060,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Microbiological Analysis of Primary Raw Materials to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Microbiological Analysis of Primary Raw Materials :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2097,8 +2138,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Chemical Test to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Chemical Test :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2177,8 +2218,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Microbiological Analysis Raw and Product Water to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Microbiological Analysis Raw and Product Water :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2247,8 +2288,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Taste Test and Visual Inspection to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Taste Test and Visual Inspection :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2323,8 +2364,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Silver Photometer Log and Calibration to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Silver Photometer Log and Calibration :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2393,8 +2434,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Gold Stone Rum & Cola Record to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Gold Stone Rum & Cola Record :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2451,8 +2492,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Incubator Temperature Record to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Incubator Temperature Record :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2505,8 +2546,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync For Weight Check Checklist to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync For Weight Check Checklist :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2579,8 +2620,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Bourbon Whiskey & Cola Product Tank Record to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Bourbon Whiskey & Cola Product Tank Record :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2609,8 +2650,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Microbiological Analysis to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Microbiological Analysis :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2639,8 +2680,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Sanitation Record to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Sanitation Record :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2669,8 +2710,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Seam Checklist Form to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Seam Checklist Form :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2700,8 +2741,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Monitoring Record to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Monitoring Record :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2730,8 +2771,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Production Record to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Production Record :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2760,8 +2801,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Mock Product Recall to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Mock Product Recall :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2787,8 +2828,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Recall Review to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Recall Review :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -2807,7 +2848,7 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Autoclave Record to ERPNext:', err);
+        console.error('Failed to sync Autoclave Record :', err);
       }
     }
 
@@ -2826,7 +2867,7 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Media Preparation Record to ERPNext:', err);
+        console.error('Failed to sync Media Preparation Record :', err);
       }
     }
 
@@ -2845,7 +2886,7 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Rinse-Off Test for Raw Materials to ERPNext:', err);
+        console.error('Failed to sync Rinse-Off Test for Raw Materials :', err);
       }
     }
 
@@ -2864,7 +2905,7 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Library Sample Record to ERPNext:', err);
+        console.error('Failed to sync Library Sample Record :', err);
       }
     }
 
@@ -2883,7 +2924,7 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Traceability of products to ERPNext:', err);
+        console.error('Failed to sync Traceability of products :', err);
       }
     }
 
@@ -2902,7 +2943,7 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Induction to ERPNext:', err);
+        console.error('Failed to sync Induction :', err);
       }
     }
     if (type === 'Form 16 (Container Loading Inspection)' || type?.includes('16')) {
@@ -2920,7 +2961,7 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Container Loading Inspection to ERPNext:', err);
+        console.error('Failed to sync Container Loading Inspection :', err);
       }
     }
 
@@ -2939,7 +2980,7 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync CSD RTD Line Start Sensory Evaluation to ERPNext:', err);
+        console.error('Failed to sync CSD RTD Line Start Sensory Evaluation :', err);
       }
     }
 
@@ -3055,8 +3096,8 @@ function App() {
           linkedIncidentId = `INC-SAFE-${Date.now().toString().slice(-6)}`;
         }
       } catch (err) {
-        console.error('Failed to sync Accident & Disease Notification Report to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Accident & Disease Notification Report :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -3116,8 +3157,8 @@ function App() {
           linkedIncidentId = `INC-FA-${Date.now().toString().slice(-6)}`;
         }
       } catch (err) {
-        console.error('Failed to sync Standard Form 17 to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Standard Form 17 :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -3214,8 +3255,8 @@ function App() {
           linkedIncidentId = `INC-SWAB-${Date.now().toString().slice(-6)}`;
         }
       } catch (err) {
-        console.error('Failed to sync Enviromental Swab Test to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Enviromental Swab Test :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -3278,8 +3319,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Induction to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Induction :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -3362,11 +3403,11 @@ function App() {
           newRecordData.linked_incident = linkedIncidentId;
         }
       } catch (err) {
-        console.error("Failed to save schedule to ERPNext:", err);
+        console.error("Failed to save schedule :", err);
         if (!fromWorkOrder) {
-          showAlert(`Failed to save to ERPNext: ${err.message}. Saving locally instead.`, 'warning', 'Sync Issue');
+          showAlert(`Failed to save : ${err.message}. Saving locally instead.`, 'warning', 'Sync Issue');
         } else {
-          showAlert(`Failed to submit checklist to ERPNext: ${err.message}`, 'error', 'ERPNext Error');
+          showAlert(`Failed to submit checklist : ${err.message}`, 'error', 'System Error');
           throw err;
         }
       }
@@ -3479,8 +3520,8 @@ function App() {
             newId = response.name;
           }
         } catch (err) {
-          console.error("Failed to save schedule to ERPNext:", err);
-          showAlert(`Failed to save to ERPNext: ${err.message}. Saving locally instead.`, 'warning', 'Sync Issue');
+          console.error("Failed to save schedule :", err);
+          showAlert(`Failed to save : ${err.message}. Saving locally instead.`, 'warning', 'Sync Issue');
         }
       }
 
@@ -3575,8 +3616,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync For Weight Check Checklist to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync For Weight Check Checklist :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -3637,8 +3678,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Machine Breakdown record to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Machine Breakdown record :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -3671,8 +3712,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Hourly Weight Check Form to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Hourly Weight Check Form :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -3703,8 +3744,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Weight Check Form to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Weight Check Form :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -3737,8 +3778,8 @@ function App() {
           }
         }
       } catch (err) {
-        console.error('Failed to sync Preventive Maintenance Request to ERPNext:', err);
-        showAlert(`Failed to sync to ERPNext: ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
+        console.error('Failed to sync Preventive Maintenance Request :', err);
+        showAlert(`Failed to sync : ${err.message}. Saved locally instead.`, 'warning', 'Sync Issue');
       }
     }
 
@@ -3838,7 +3879,7 @@ function App() {
           setErpItems([]);
         }
       } catch (err) {
-        console.error("Failed to load items from ERPNext:", err);
+        console.error("Failed to load items :", err);
       } finally {
         setItemsLoading(false);
       }
@@ -3902,7 +3943,7 @@ function App() {
   //         setWorkOrders(merged);
   //       }
   //     } catch (err) {
-  //       console.error("Failed to load work orders from ERPNext:", err);
+  //       console.error("Failed to load work orders :", err);
   //     } finally {
   //       setWoLoading(false);
   //     }
@@ -3934,7 +3975,7 @@ function App() {
   //             }
   //           }
   //         } catch (cntErr) {
-  //           console.warn("Failed to fetch Work Orders count from ERPNext:", cntErr);
+  //           console.warn("Failed to fetch Work Orders count :", cntErr);
   //           if (liveWOs.length < recordsPerPage) {
   //             setTotalWOPagesLive(currentPage);
   //           } else {
@@ -4004,7 +4045,7 @@ function App() {
   //         setWorkOrders(merged);
   //       }
   //     } catch (err) {
-  //       console.error("Failed to load work orders from ERPNext:", err);
+  //       console.error("Failed to load work orders :", err);
   //     } finally {
   //       setWoLoading(false);
   //     }
@@ -4016,6 +4057,9 @@ function App() {
 
   const loadWorkOrders = async () => {
     if (!isLoggedIn) return;
+    const mainEl = document.querySelector('.main-content');
+    const savedMainScroll = mainEl ? mainEl.scrollTop : 0;
+    const savedWinScroll = window.scrollY || 0;
     const requestId = ++workOrderRequestId.current;
     setWoLoading(true);
 
@@ -4087,7 +4131,15 @@ function App() {
         err
       );
     } finally {
-      if (requestId === workOrderRequestId.current) setWoLoading(false);
+      if (requestId === workOrderRequestId.current) {
+        setWoLoading(false);
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (mainEl && savedMainScroll > 0) mainEl.scrollTop = savedMainScroll;
+            if (savedWinScroll > 0) window.scrollTo(0, savedWinScroll);
+          });
+        });
+      }
     }
   };
 
@@ -4100,7 +4152,7 @@ function App() {
           setMaintTemplates(templates);
         }
       } catch (err) {
-        console.error("Failed to load Maintenance Templates from ERPNext:", err);
+        console.error("Failed to load Maintenance Templates :", err);
       }
     }
   };
@@ -4119,7 +4171,7 @@ function App() {
           });
         }
       } catch (err) {
-        console.error("Failed to load maintenance schedules from ERPNext:", err);
+        console.error("Failed to load maintenance schedules :", err);
       }
     }
   };
@@ -4158,6 +4210,9 @@ function App() {
 
     if (currentTab === 'cleaning') {
       loadCleaningRecordsFromERP();
+      loadLaboratoryRecordsFromERP();
+    } else if (currentTab === 'inventory' || currentTab === 'hr' || currentTab === 'quality-assurance') {
+      loadLaboratoryRecordsFromERP();
     } else if (currentTab === 'laboratory') {
       loadLaboratoryRecordsFromERP();
     } else if (currentTab === 'safety') {
@@ -4304,7 +4359,7 @@ function App() {
         if (result.success) {
           await completePortalLogin(result);
         } else {
-          setLoginError(result.message || 'Verification succeeded, but failed to connect to ERPNext.');
+          setLoginError(result.message || 'Verification succeeded, but failed to connect .');
           setIs2FAPhase('none');
         }
       } else {
@@ -4329,7 +4384,7 @@ function App() {
         if (result.success) {
           await completePortalLogin(result);
         } else {
-          setLoginError(result.message || 'Failed to connect to ERPNext.');
+          setLoginError(result.message || 'Failed to connect .');
           setIs2FAPhase('none');
         }
       } else {
@@ -4631,7 +4686,7 @@ function App() {
         }
       } catch (err) {
         console.error(`Failed to verify maintenance checklists for ${woId}:`, err);
-        showAlert(`Maintenance verification failed: ${err.message}`, 'error', 'ERPNext Error');
+        showAlert(`Maintenance verification failed: ${err.message}`, 'error', 'System Error');
       } finally {
         setSyncStatusMsg('');
       }
@@ -4685,7 +4740,7 @@ function App() {
   //     }
 
   //     if (!success) {
-  //       showAlert(`Failed to create Stock Entry: ${errorMsg}`, 'error', 'ERPNext Error');
+  //       showAlert(`Failed to create Stock Entry: ${errorMsg}`, 'error', 'System Error');
   //       return;
   //     }
 
@@ -4735,7 +4790,7 @@ function App() {
   //       showAlert(`Stock Entry submitted and Work Order ${seData.woId} started successfully!`, 'success', 'Work Order Started');
   //       setStockEntryModal(null);
   //     } else {
-  //       showAlert(`Failed to start Work Order: ${errorMsg}`, 'error', 'ERPNext Error');
+  //       showAlert(`Failed to start Work Order: ${errorMsg}`, 'error', 'System Error');
   //     }
   //   } finally {
   //     setSeSaving(false);
@@ -4761,7 +4816,7 @@ function App() {
         showAlert(
           `Failed to save Stock Entry draft: ${seRes?.message || 'Unknown error'}`,
           'error',
-          'ERPNext Error'
+          'System Error'
         );
         return;
       }
@@ -4790,12 +4845,12 @@ function App() {
       );
 
       showAlert(
-        `Stock Entry ${stockEntryName} saved as Draft. Now submit it to start the Work Order in ERPNext.`,
+        `Stock Entry ${stockEntryName} saved as Draft. Now submit it to start the Work Order .`,
         'success',
         'Stock Entry Draft Saved'
       );
     } catch (err) {
-      showAlert(`Failed to save Stock Entry draft: ${err.message}`, 'error', 'ERPNext Error');
+      showAlert(`Failed to save Stock Entry draft: ${err.message}`, 'error', 'System Error');
     } finally {
       setSeSaving(false);
       setSyncStatusMsg('');
@@ -4856,7 +4911,7 @@ function App() {
         showAlert(
           `Failed to submit Stock Entry: ${submitRes?.message || 'Unknown error'}`,
           'error',
-          'ERPNext Error'
+          'System Error'
         );
         return;
       }
@@ -4889,7 +4944,7 @@ function App() {
         loadWorkOrders();
       }, 700);
     } catch (err) {
-      showAlert(`Failed to submit Stock Entry: ${err.message}`, 'error', 'ERPNext Error');
+      showAlert(`Failed to submit Stock Entry: ${err.message}`, 'error', 'System Error');
     } finally {
       setSeSaving(false);
       setSyncStatusMsg('');
@@ -5183,7 +5238,7 @@ function App() {
       await loadWorkOrders();
     } catch (err) {
       if (err instanceof DuplicateRequestError) return;
-      showAlert(`Failed to finish Work Order: ${err.message}`, 'error', 'ERPNext Error');
+      showAlert(`Failed to finish Work Order: ${err.message}`, 'error', 'System Error');
     } finally {
       setWoActionLoading(false);
     }
@@ -5205,7 +5260,7 @@ function App() {
       await loadWorkOrders();
     } catch (err) {
       if (err instanceof DuplicateRequestError) return;
-      showAlert(`Failed to update Work Order: ${err.message}`, 'error', 'ERPNext Error');
+      showAlert(`Failed to update Work Order: ${err.message}`, 'error', 'System Error');
     } finally {
       setWoActionLoading(false);
     }
@@ -5288,7 +5343,7 @@ function App() {
       setJcActualEndTime('');
     } catch (err) {
       if (err instanceof DuplicateRequestError) return;
-      showAlert(`Failed to start Job Card: ${err.message}`, 'error', 'ERPNext Error');
+      showAlert(`Failed to start Job Card: ${err.message}`, 'error', 'System Error');
       loadWorkOrders();
     } finally {
       setWoActionLoading(false);
@@ -5359,7 +5414,7 @@ function App() {
       setJcActualEndTime('');
     } catch (err) {
       if (err instanceof DuplicateRequestError) return;
-      showAlert(`Failed to pause Job Card: ${err.message}`, 'error', 'ERPNext Error');
+      showAlert(`Failed to pause Job Card: ${err.message}`, 'error', 'System Error');
       loadWorkOrders();
     } finally {
       setWoActionLoading(false);
@@ -5430,7 +5485,7 @@ function App() {
       setJcActualEndTime('');
     } catch (err) {
       if (err instanceof DuplicateRequestError) return;
-      showAlert(`Failed to resume Job Card: ${err.message}`, 'error', 'ERPNext Error');
+      showAlert(`Failed to resume Job Card: ${err.message}`, 'error', 'System Error');
       loadWorkOrders();
     } finally {
       setWoActionLoading(false);
@@ -5533,7 +5588,7 @@ function App() {
       setJcActualEndTime('');
     } catch (err) {
       if (err instanceof DuplicateRequestError) return;
-      showAlert(`Failed to finish Job Card: ${err.message}`, 'error', 'ERPNext Error');
+      showAlert(`Failed to finish Job Card: ${err.message}`, 'error', 'System Error');
       loadWorkOrders();
     } finally {
       setWoActionLoading(false);
@@ -5579,7 +5634,7 @@ function App() {
         await loadWorkOrders();
       }
     } catch (err) {
-      showAlert(`Failed to add Job Card comment: ${err.message}`, 'error', 'ERPNext Error');
+      showAlert(`Failed to add Job Card comment: ${err.message}`, 'error', 'System Error');
     }
 
     setActiveJCOp(null);
@@ -5740,7 +5795,7 @@ function App() {
           loadWorkOrders();
         }
       } catch (err) {
-        showAlert(`Error creating Work Order on ERPNext: ${err.message}`, 'error', 'ERPNext Error');
+        showAlert(`Error creating Work Order on ERPNext: ${err.message}`, 'error', 'System Error');
       } finally {
         setWoCreating(false);
         setSyncStatusMsg('');
@@ -6272,14 +6327,27 @@ function App() {
   });
 
   const filteredSafetyRecords = safetyRecords.filter(rec => {
-    const matchesSearch = !safetySearchQuery ||
-      (rec.id && rec.id.toLowerCase().includes(safetySearchQuery.toLowerCase())) ||
-      (rec.type && rec.type.toLowerCase().includes(safetySearchQuery.toLowerCase())) ||
-      (rec.operator && rec.operator.toLowerCase().includes(safetySearchQuery.toLowerCase())) ||
-      (rec.injuredPerson && rec.injuredPerson.toLowerCase().includes(safetySearchQuery.toLowerCase())) ||
-      (rec.details && rec.details.toLowerCase().includes(safetySearchQuery.toLowerCase()));
+    const q = (safetySearchQuery || '').toLowerCase();
+    const detailsText = typeof rec.details === 'string'
+      ? rec.details
+      : (rec.details && typeof rec.details === 'object' ? JSON.stringify(rec.details) : '');
+    const matchesSearch = !q ||
+      (rec.id && String(rec.id).toLowerCase().includes(q)) ||
+      (rec.type && String(rec.type).toLowerCase().includes(q)) ||
+      (rec.operator && String(rec.operator).toLowerCase().includes(q)) ||
+      (rec.injuredPerson && String(rec.injuredPerson).toLowerCase().includes(q)) ||
+      (rec.work_order && String(rec.work_order).toLowerCase().includes(q)) ||
+      detailsText.toLowerCase().includes(q);
 
-    const matchesFilter = safetyFilterType === 'All' || rec.type === safetyFilterType;
+    const typeAliasMap = {
+      'Incident Report': ['Incident Report', 'Injury Report', 'Accident and Disease Notification Report'],
+      'First Aid Log': ['First Aid Log', 'Standard Form 17 For First Aid'],
+      'Swab Test': ['Swab Test', 'Enviromental Swab Test'],
+      'Induction Log': ['Induction Log', 'Induction']
+    };
+    const matchesFilter = safetyFilterType === 'All' ||
+      rec.type === safetyFilterType ||
+      (typeAliasMap[safetyFilterType] && typeAliasMap[safetyFilterType].includes(rec.type));
     return matchesSearch && matchesFilter;
   });
 
@@ -6291,7 +6359,11 @@ function App() {
       (rec.verifiedBy && rec.verifiedBy.toLowerCase().includes(labSearchQuery.toLowerCase())) ||
       (rec.comments && rec.comments.toLowerCase().includes(labSearchQuery.toLowerCase()));
 
-    const matchesFilter = labFilterType === 'All' || rec.type === labFilterType;
+    const selectedLabTpl = ALL_LAB_FORM_TEMPLATES.find(t => t.id === labFilterType || t.doctype === labFilterType || t.name === labFilterType);
+    const matchesFilter = labFilterType === 'All' ||
+      rec.type === labFilterType ||
+      rec.doctype === labFilterType ||
+      (selectedLabTpl && matchesLabFormTemplate(rec, selectedLabTpl));
     return matchesSearch && matchesFilter;
   });
 
@@ -6532,7 +6604,35 @@ function App() {
             isLoggedIn={isLoggedIn}
             workOrders={workOrders}
             onRefreshItems={loadItems}
+            laboratoryRecords={laboratoryRecords}
+            setActiveLabForm={setActiveLabForm}
+            setViewingLabRecord={setViewingLabRecord}
+            formPermissions={portalPermissions?.allowed_forms}
+            onRefreshLabRecords={loadLaboratoryRecordsFromERP}
+            selectedLabWO={selectedLabWO}
+            setSelectedLabWO={setSelectedLabWO}
           />
+        )}
+
+        {/* Quality Assurance Tab */}
+        {currentTab === 'quality-assurance' && (
+          <div className="maintenance-tab-container">
+            <div className="tab-title-desc">
+              <h2>Quality Assurance</h2>
+            </div>
+            <MovedOperationalFormsSection
+              title="Quality Assurance Forms"
+              formIds={QUALITY_ASSURANCE_FORM_IDS}
+              laboratoryRecords={laboratoryRecords}
+              setActiveLabForm={setActiveLabForm}
+              setViewingLabRecord={setViewingLabRecord}
+              workOrders={workOrders}
+              formPermissions={portalPermissions?.allowed_forms}
+              onRefreshRecords={loadLaboratoryRecordsFromERP}
+              selectedLabWO={selectedLabWO}
+              setSelectedLabWO={setSelectedLabWO}
+            />
+          </div>
         )}
 
         {/* BOM Tab */}
@@ -6672,6 +6772,7 @@ function App() {
             setEmailModal={setEmailModal}
             isLoggedIn={isLoggedIn}
             workOrders={workOrders}
+            onRefreshSafetyRecords={loadSafetyRecordsFromERP}
           />
         )}
 
@@ -6733,6 +6834,7 @@ function App() {
             setActiveSearchField={setActiveSearchField}
             setEmailModal={setEmailModal}
             isLoggedIn={isLoggedIn}
+            onRefreshLabRecords={loadLaboratoryRecordsFromERP}
             selectedLabWO={selectedLabWO}
             setSelectedLabWO={setSelectedLabWO}
             workOrders={workOrders}
@@ -6764,12 +6866,22 @@ function App() {
             isLoggedIn={isLoggedIn}
             onRefreshCleaningRecords={loadCleaningRecordsFromERP}
             workOrders={workOrders}
+            laboratoryRecords={laboratoryRecords}
+            setActiveLabForm={setActiveLabForm}
+            setViewingLabRecord={setViewingLabRecord}
+            onRefreshLabRecords={loadLaboratoryRecordsFromERP}
+            selectedLabWO={selectedLabWO}
+            setSelectedLabWO={setSelectedLabWO}
           />
         )}
 
         {/* Reports Tab */}
         {currentTab === 'reports' && (
           <ReportsTab isLoggedIn={isLoggedIn} />
+        )}
+
+        {currentTab === 'work-order-reports' && (
+          <WorkOrderReportsTab />
         )}
 
         {/* Support Helpdesk Module */}
@@ -6785,7 +6897,16 @@ function App() {
 
         {/* Human Resource Module */}
         {currentTab === 'hr' && (
-          <HRMSModule />
+          <HRMSModule
+            laboratoryRecords={laboratoryRecords}
+            setActiveLabForm={setActiveLabForm}
+            setViewingLabRecord={setViewingLabRecord}
+            workOrders={workOrders}
+            formPermissions={portalPermissions?.allowed_forms}
+            onRefreshLabRecords={loadLaboratoryRecordsFromERP}
+            selectedLabWO={selectedLabWO}
+            setSelectedLabWO={setSelectedLabWO}
+          />
         )}
       </main>
 
@@ -6810,7 +6931,7 @@ function App() {
                 <div className="form-group">
                   <label>Default Company</label>
                   {companiesLoading ? (
-                    <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '6px 0' }}>Loading company list from ERPNext...</div>
+                    <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '6px 0' }}>Loading company list ...</div>
                   ) : (
                     <select
                       className="form-input"
@@ -7534,7 +7655,7 @@ function App() {
                       zIndex: 1000,
                       boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                     }}>
-                      {employeeList.map((emp) => (
+                      {employeeList.filter((emp) => !emp.status || emp.status === 'Active').map((emp) => (
                         <div
                           key={emp.name}
                           style={{
@@ -7836,7 +7957,7 @@ function App() {
                           zIndex: 1000,
                           boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                         }}>
-                          {employeeList.map((emp) => (
+                          {employeeList.filter((emp) => !emp.status || emp.status === 'Active').map((emp) => (
                             <div
                               key={emp.name}
                               style={{
@@ -8611,9 +8732,9 @@ function App() {
                       type="text"
                       className="text-input"
                       value={stockEntryModal.company}
-                      onChange={(e) => setStockEntryModal(prev => ({ ...prev, company: e.target.value }))}
+                      readOnly
                       required
-                      style={{ width: '100%', boxSizing: 'border-box' }}
+                      style={{ width: '100%', boxSizing: 'border-box', backgroundColor: 'var(--bg-secondary)', cursor: 'default' }}
                     />
                   </div>
                 </div>
@@ -8648,200 +8769,57 @@ function App() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '14px', marginBottom: '8px' }}>
                   <div>
                     <h4 style={{ fontSize: '14px', fontWeight: '700', margin: 0, color: 'var(--text-heading)' }}>
-                      Items List (Enabled ERPNext Items Only)
+                      Items List (Read-Only)
                     </h4>
                     <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                      Only active, enabled items from ERPNext can be transferred.
+                      Raw materials are locked to the BOM quantities for this Work Order.
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    style={{ fontSize: '12px', padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '6px' }}
-                    onClick={() => {
-                      const enabledList = (erpItems || []).filter(i => !i.disabled);
-                      const first = enabledList[0] || {};
-                      const defaultSrc = stockEntryModal.items[0]?.sourceWarehouse || '';
-                      const defaultTgt = stockEntryModal.items[0]?.targetWarehouse || '';
-                      setStockEntryModal(prev => ({
-                        ...prev,
-                        items: [
-                          ...prev.items,
-                          {
-                            code: first.code || first.item_code || '',
-                            name: first.name || first.item_name || first.code || '',
-                            qty: 1,
-                            unit: first.unit || first.stock_uom || 'Nos',
-                            sourceWarehouse: defaultSrc,
-                            targetWarehouse: defaultTgt
-                          }
-                        ]
-                      }));
-                    }}
-                  >
-                    + Add Item Row
-                  </button>
                 </div>
 
                 <div style={{ border: '1px solid var(--border-color)', borderRadius: '8px', overflowX: 'auto' }}>
                   <table className="custom-table" style={{ margin: 0, width: '100%', fontSize: '12px' }}>
                     <thead>
                       <tr style={{ backgroundColor: '#f3f4f6' }}>
-                        <th style={{ minWidth: '200px' }}>Item (Enabled Only) *</th>
-                        <th>Source Warehouse *</th>
-                        <th>Target Warehouse *</th>
-                        <th style={{ width: '110px' }}>Transfer Qty *</th>
+                        <th style={{ minWidth: '200px' }}>Item</th>
+                        <th>Source Warehouse</th>
+                        <th>Target Warehouse</th>
+                        <th style={{ width: '110px' }}>Transfer Qty</th>
                         <th style={{ width: '80px' }}>UOM</th>
-                        <th style={{ width: '50px', textAlign: 'center' }}></th>
                       </tr>
                     </thead>
                     <tbody>
                       {stockEntryModal.items.length === 0 ? (
                         <tr>
-                          <td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>
-                            No items in this Stock Entry. Click <strong>+ Add Item Row</strong> above to select an enabled item.
+                          <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>
+                            No raw material items found for this Work Order.
                           </td>
                         </tr>
                       ) : (
-                        stockEntryModal.items.map((item, idx) => {
-                          const enabledItems = (erpItems || []).filter(i => !i.disabled);
-                          return (
-                            <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                              <td style={{ minWidth: '200px' }}>
-                                <select
-                                  className="form-input"
-                                  style={{ padding: '5px 8px', fontSize: '12px', margin: 0, width: '100%' }}
-                                  value={item.code}
-                                  onChange={(e) => {
-                                    const selectedCode = e.target.value;
-                                    const sel = enabledItems.find(i => (i.code || i.item_code) === selectedCode);
-                                    const newItems = [...stockEntryModal.items];
-                                    newItems[idx].code = selectedCode;
-                                    if (sel) {
-                                      newItems[idx].name = sel.name || sel.item_name || sel.code;
-                                      newItems[idx].unit = sel.unit || sel.stock_uom || newItems[idx].unit;
-                                    }
-                                    setStockEntryModal(prev => ({ ...prev, items: newItems }));
-                                  }}
-                                  required
-                                >
-                                  {item.code && !enabledItems.some(i => (i.code || i.item_code) === item.code) && (
-                                    <option value={item.code}>{item.code} - {item.name || item.code}</option>
-                                  )}
-                                  {enabledItems.map(i => {
-                                    const code = i.code || i.item_code;
-                                    const name = i.name || i.item_name;
-                                    return (
-                                      <option key={code} value={code}>
-                                        {code}{name && name !== code ? ` - ${name}` : ''}
-                                      </option>
-                                    );
-                                  })}
-                                </select>
-                                {item.name && item.name !== item.code && (
-                                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px', paddingLeft: '2px' }}>
-                                    {item.name}
-                                  </div>
-                                )}
-                              </td>
-                              <td style={{ position: 'relative', minWidth: '170px' }}>
-                                <input
-                                  type="text"
-                                  className="text-input"
-                                  style={{ padding: '4px 8px', fontSize: '12px' }}
-                                  value={seSourceSearch[idx] !== undefined ? seSourceSearch[idx] : item.sourceWarehouse}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setSeSourceSearch(prev => ({ ...prev, [idx]: val }));
-                                    const newItems = [...stockEntryModal.items];
-                                    newItems[idx].sourceWarehouse = val;
-                                    setStockEntryModal(prev => ({ ...prev, items: newItems }));
-                                    handleSearchSeSource(idx, val);
-                                  }}
-                                  onFocus={() => setActiveSeSourceRow(idx)}
-                                  placeholder="Search Source..."
-                                  required
-                                />
-                                {activeSeSourceRow === idx && seSourceSuggestions[idx] && seSourceSuggestions[idx].length > 0 && (
-                                  <div className="autocomplete-dropdown" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100, maxHeight: '120px', overflowY: 'auto', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: '4px', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-                                    {seSourceSuggestions[idx].map(w => (
-                                      <div
-                                        key={w.name}
-                                        className="dropdown-item"
-                                        style={{ padding: '6px', cursor: 'pointer', borderBottom: '1px solid #f0f0f0', fontSize: '11px', color: '#111' }}
-                                        onClick={() => selectSeSource(idx, w)}
-                                      >
-                                        {w.warehouse_name}
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </td>
-                              <td style={{ position: 'relative', minWidth: '170px' }}>
-                                <input
-                                  type="text"
-                                  className="text-input"
-                                  style={{ padding: '4px 8px', fontSize: '12px' }}
-                                  value={seTargetSearch[idx] !== undefined ? seTargetSearch[idx] : item.targetWarehouse}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setSeTargetSearch(prev => ({ ...prev, [idx]: val }));
-                                    const newItems = [...stockEntryModal.items];
-                                    newItems[idx].targetWarehouse = val;
-                                    setStockEntryModal(prev => ({ ...prev, items: newItems }));
-                                    handleSearchSeTarget(idx, val);
-                                  }}
-                                  onFocus={() => setActiveSeTargetRow(idx)}
-                                  placeholder="Search Target..."
-                                  required
-                                />
-                                {activeSeTargetRow === idx && seTargetSuggestions[idx] && seTargetSuggestions[idx].length > 0 && (
-                                  <div className="autocomplete-dropdown" style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100, maxHeight: '120px', overflowY: 'auto', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: '4px', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' }}>
-                                    {seTargetSuggestions[idx].map(w => (
-                                      <div
-                                        key={w.name}
-                                        className="dropdown-item"
-                                        style={{ padding: '6px', cursor: 'pointer', borderBottom: '1px solid #f0f0f0', fontSize: '11px', color: '#111' }}
-                                        onClick={() => selectSeTarget(idx, w)}
-                                      >
-                                        {w.warehouse_name}
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </td>
-                              <td>
-                                <input
-                                  type="number"
-                                  step="any"
-                                  className="text-input"
-                                  style={{ padding: '4px 8px', fontSize: '12px' }}
-                                  value={item.qty}
-                                  onChange={(e) => {
-                                    const newItems = [...stockEntryModal.items];
-                                    newItems[idx].qty = e.target.value;
-                                    setStockEntryModal(prev => ({ ...prev, items: newItems }));
-                                  }}
-                                  required
-                                />
-                              </td>
-                              <td style={{ padding: '6px 12px', fontSize: '12px', color: 'var(--text-muted)' }}>{item.unit}</td>
-                              <td style={{ textAlign: 'center' }}>
-                                <button
-                                  type="button"
-                                  style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '14px', padding: '4px' }}
-                                  title="Remove Item Row"
-                                  onClick={() => {
-                                    const newItems = stockEntryModal.items.filter((_, i) => i !== idx);
-                                    setStockEntryModal(prev => ({ ...prev, items: newItems }));
-                                  }}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })
+                        stockEntryModal.items.map((item, idx) => (
+                          <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                            <td style={{ padding: '8px 12px', minWidth: '200px' }}>
+                              <div style={{ fontWeight: '600', color: 'var(--text-heading)' }}>{item.code}</div>
+                              {item.name && item.name !== item.code && (
+                                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                  {item.name}
+                                </div>
+                              )}
+                            </td>
+                            <td style={{ padding: '8px 12px', fontSize: '12px', color: 'var(--text-heading)' }}>
+                              {item.sourceWarehouse || '—'}
+                            </td>
+                            <td style={{ padding: '8px 12px', fontSize: '12px', color: 'var(--text-heading)' }}>
+                              {item.targetWarehouse || '—'}
+                            </td>
+                            <td style={{ padding: '8px 12px', fontSize: '12px', fontWeight: '700', color: 'var(--text-heading)' }}>
+                              {item.qty}
+                            </td>
+                            <td style={{ padding: '8px 12px', fontSize: '12px', color: 'var(--text-muted)' }}>
+                              {item.unit}
+                            </td>
+                          </tr>
+                        ))
                       )}
                     </tbody>
                   </table>
@@ -8868,19 +8846,21 @@ function App() {
                   </button>
                 )}
 
-                <button
-                  type="submit"
-                  className="primary-btn"
-                  disabled={seSaving}
-                  style={{ backgroundColor: 'var(--accent)', borderColor: 'var(--accent)' }}
-                >
-                  {seSaving ? (
-                    <>
-                      <span className="spinner" style={{ display: 'inline-block', width: '12px', height: '12px', border: '2px solid #fff', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite', marginRight: '6px' }}></span>
-                      {stockEntryModal.stockEntryName ? 'Updating Draft...' : 'Saving Draft...'}
-                    </>
-                  ) : (stockEntryModal.stockEntryName ? 'Update Stock Entry Draft' : 'Save Stock Entry')}
-                </button>
+                {!stockEntryModal.stockEntryName && (
+                  <button
+                    type="submit"
+                    className="primary-btn"
+                    disabled={seSaving}
+                    style={{ backgroundColor: 'var(--accent)', borderColor: 'var(--accent)' }}
+                  >
+                    {seSaving ? (
+                      <>
+                        <span className="spinner" style={{ display: 'inline-block', width: '12px', height: '12px', border: '2px solid #fff', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite', marginRight: '6px' }}></span>
+                        Saving Draft...
+                      </>
+                    ) : 'Save Stock Entry'}
+                  </button>
+                )}
 
                 {stockEntryModal.stockEntryName && (
                   <button

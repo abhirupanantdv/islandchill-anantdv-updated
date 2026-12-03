@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import MovedOperationalFormsSection from './MovedOperationalFormsSection';
+import { WAREHOUSE_FORM_IDS } from './labFormCatalog';
 import { frappe } from '../services/frappe';
 import {
   RefreshCw,
@@ -32,7 +34,14 @@ export default function InventoryTab({
   itemsLoading = false,
   isLoggedIn = false,
   workOrders = [],
-  onRefreshItems
+  onRefreshItems,
+  laboratoryRecords = [],
+  setActiveLabForm = null,
+  setViewingLabRecord = null,
+  formPermissions = null,
+  onRefreshLabRecords = null,
+  selectedLabWO = null,
+  setSelectedLabWO = null
 }) {
   const [stockEntries, setStockEntries] = useState([]);
   const [entriesLoading, setEntriesLoading] = useState(false);
@@ -97,7 +106,7 @@ export default function InventoryTab({
     return found ? found.cleanName : selectedWarehouse.replace(/ - CWFPL| - CWFL| - AD/g, '');
   }, [selectedWarehouse, cleanWarehouses]);
 
-  // Unified items list (shows all enabled items from ERPNext)
+  // Unified items list (shows all enabled items )
   const allInvItems = useMemo(() => {
     if (isLiveMode && erpItems && erpItems.length > 0) {
       return erpItems;
@@ -403,14 +412,14 @@ export default function InventoryTab({
       <div className="wo-tab-header">
         <div className="tab-title-desc">
           <h2>Warehouse Stocks & Inventory Control</h2>
-          <p>Real-time stock balances, valuation, and item management from ERPNext.</p>
+          <p>Real-time stock balances, valuation, and item management.</p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           {invTab === 'stock' && onRefreshItems && (
             <button
               className="secondary-btn"
               onClick={onRefreshItems}
-              title="Reload latest inventory balances from ERPNext"
+              title="Reload latest inventory balances"
               style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', fontSize: '12px' }}
             >
               <RefreshCw size={14} />
@@ -474,6 +483,27 @@ export default function InventoryTab({
         >
           <RefreshCw size={14} />
           <span>Transactions</span>
+        </button>
+        <button
+          className={`tab-nav-btn ${invTab === 'warehouse-forms' ? 'active' : ''}`}
+          onClick={() => setInvTab('warehouse-forms')}
+          style={{
+            padding: '8px 16px',
+            fontSize: '13px',
+            fontWeight: '600',
+            border: 'none',
+            background: 'none',
+            color: invTab === 'warehouse-forms' ? 'var(--accent)' : 'var(--text-muted)',
+            borderBottom: invTab === 'warehouse-forms' ? '2px solid var(--accent)' : '2px solid transparent',
+            cursor: 'pointer',
+            outline: 'none',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px'
+          }}
+        >
+          <ClipboardList size={14} />
+          <span>Warehouse Forms</span>
         </button>
       </div>
 
@@ -843,7 +873,7 @@ export default function InventoryTab({
                   <div style={{ fontSize: '24px', marginBottom: '8px', display: 'flex', justifyContent: 'center' }}>
                     <Loader2 size={24} className="spin" />
                   </div>
-                  <div>Loading Enabled Items from ERPNext...</div>
+                  <div>Loading Enabled Items...</div>
                 </div>
               ) : filteredInvItems.length === 0 ? (
                 <div style={{ padding: '60px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -1421,6 +1451,21 @@ export default function InventoryTab({
                     </div>
                   )}
                 </div>
+              )}
+
+              {invTab === 'warehouse-forms' && (
+                <MovedOperationalFormsSection
+                  title="Warehouse Forms"
+                  formIds={WAREHOUSE_FORM_IDS}
+                  laboratoryRecords={laboratoryRecords}
+                  setActiveLabForm={setActiveLabForm}
+                  setViewingLabRecord={setViewingLabRecord}
+                  workOrders={workOrders}
+                  formPermissions={formPermissions}
+                  onRefreshRecords={onRefreshLabRecords}
+                  selectedLabWO={selectedLabWO}
+                  setSelectedLabWO={setSelectedLabWO}
+                />
               )}
 
               {/* Modal: Stock Entry Details */}

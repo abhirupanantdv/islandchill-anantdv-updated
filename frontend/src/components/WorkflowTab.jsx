@@ -278,7 +278,7 @@ export default function WorkflowTab({
   const [woJobCards, setWoJobCards] = useState([]);
   const [loadingWOJobCards, setLoadingWOJobCards] = useState(false);
 
-  // Fetch Job Cards from ERPNext for selectedWOId whenever selectedWOId or workflowScreen changes
+  // Fetch Job Cards  for selectedWOId whenever selectedWOId or workflowScreen changes
   useEffect(() => {
     if (!selectedWOId) {
       setWoJobCards([]);
@@ -664,7 +664,7 @@ export default function WorkflowTab({
             Process Workflow & Job Card Tracking
           </h1>
           <p style={{ margin: '4px 0 0 0', fontSize: '14px', color: '#64748b' }}>
-            Interactive, animated simulation mapped to live Finished Goods items, BOMs, and ERPNext Job Cards.
+            Interactive, animated simulation mapped to live Finished Goods items, BOMs, and Job Cards.
           </p>
         </div>
 
@@ -877,7 +877,7 @@ export default function WorkflowTab({
             <div style={{ textAlign: 'center', padding: '60px 20px', color: '#64748b' }}>
               <Loader2 size={32} className="animate-spin" style={{ margin: '0 auto 12px', display: 'block', color: '#0284c7' }} />
               <div style={{ fontSize: '15px', fontWeight: '700', color: '#1e293b' }}>Loading BOM Recipes...</div>
-              <p style={{ margin: '4px 0 0', fontSize: '13px' }}>Fetching bill of materials from ERPNext...</p>
+              <p style={{ margin: '4px 0 0', fontSize: '13px' }}>Fetching bill of materials ...</p>
             </div>
           ) : activeBomItems.length === 0 ? (
             <div style={{
@@ -890,7 +890,7 @@ export default function WorkflowTab({
             }}>
               <AlertCircle size={32} style={{ margin: '0 auto 10px', display: 'block', color: '#f59e0b' }} />
               <div style={{ fontSize: '15px', fontWeight: '700', color: '#1e293b' }}>No Active BOM Recipes Found</div>
-              <p style={{ margin: '6px 0 16px', fontSize: '13px' }}>No active Bill of Materials recipes were returned from ERPNext.</p>
+              <p style={{ margin: '6px 0 16px', fontSize: '13px' }}>No active Bill of Materials recipes were returned .</p>
               <button
                 type="button"
                 className="secondary-btn"

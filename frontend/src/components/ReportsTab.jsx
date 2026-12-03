@@ -25,7 +25,7 @@ export default function ReportsTab({ isLoggedIn }) {
     return isNaN(d.getTime()) ? null : d;
   };
 
-  // Fetch Form 11 / DocType records from ERPNext
+  // Fetch Form 11 / DocType records 
   const fetchReportData = async () => {
     setLoading(true);
     try {
@@ -33,7 +33,7 @@ export default function ReportsTab({ isLoggedIn }) {
       let liveRecords = [];
       if (conn.isLive) {
         try {
-          console.log(`[ReportsTab] Fetching records for DocType: "${reportType}" from ERPNext...`);
+          console.log(`[ReportsTab] Fetching records for DocType: "${reportType}" ...`);
           liveRecords = await frappe.getCleaningSanitationRecords(reportType);
           if (!liveRecords || liveRecords.length === 0) {
             liveRecords = await frappe.fetchERP(reportType, { fields: ['*'], limit: 500 });

@@ -19,7 +19,9 @@ import {
 } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 import { frappe } from '../services/frappe';
+import { Download } from 'lucide-react';
 import Badge from './ui/Badge';
+import { buildFilterSummary, deduplicateRecords, normalizeRecordDate, exportLogsToCsv } from '../utils/exportLogsCsv';
 import { StageStatusBadge, StageAuditCard } from './StageAuditCard';
 
 export function SafetyIncidentFormModal({ onClose, onSubmit, saving, employeeList, handleSearchEmployees, showEmployeeDropdown, setShowEmployeeDropdown, activeSearchField, workOrders = [] }) {
@@ -136,7 +138,7 @@ export function SafetyIncidentFormModal({ onClose, onSubmit, saving, employeeLis
                   />
                   {showEmployeeDropdown && activeSearchField === 'safetyInjured' && (
                     <div className="autocomplete-dropdown" style={{ top: '100%', zIndex: 10 }}>
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div
                           key={emp.name}
                           className="dropdown-item"
@@ -148,7 +150,7 @@ export function SafetyIncidentFormModal({ onClose, onSubmit, saving, employeeLis
                             setShowEmployeeDropdown(false);
                           }}
                         >
-                          {emp.employee_name || emp.name} ({emp.designation || 'Staff'})
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -316,7 +318,7 @@ export function SafetyIncidentFormModal({ onClose, onSubmit, saving, employeeLis
                   />
                   {showEmployeeDropdown && activeSearchField === 'safetyOperator' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div
                           key={emp.name}
                           className="dropdown-item"
@@ -325,7 +327,7 @@ export function SafetyIncidentFormModal({ onClose, onSubmit, saving, employeeLis
                             setShowEmployeeDropdown(false);
                           }}
                         >
-                          {emp.employee_name || emp.name} ({emp.designation || 'Staff'})
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -346,7 +348,7 @@ export function SafetyIncidentFormModal({ onClose, onSubmit, saving, employeeLis
                   />
                   {showEmployeeDropdown && activeSearchField === 'safetySupervisor' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div
                           key={emp.name}
                           className="dropdown-item"
@@ -355,7 +357,7 @@ export function SafetyIncidentFormModal({ onClose, onSubmit, saving, employeeLis
                             setShowEmployeeDropdown(false);
                           }}
                         >
-                          {emp.employee_name || emp.name} ({emp.designation || 'Supervisor'})
+                          {emp.employee_name || emp.name} ({emp.name})
                         </div>
                       ))}
                     </div>
@@ -465,7 +467,7 @@ export function SafetyFirstAidFormModal({ onClose, onSubmit, employeeList, handl
               />
               {showEmployeeDropdown && activeSearchField === 'firstAidEmployee' && (
                 <div className="autocomplete-dropdown">
-                  {employeeList.map(emp => (
+                  {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                     <div
                       key={emp.name}
                       className="dropdown-item"
@@ -474,7 +476,7 @@ export function SafetyFirstAidFormModal({ onClose, onSubmit, employeeList, handl
                         setShowEmployeeDropdown(false);
                       }}
                     >
-                      {emp.employee_name || emp.name} ({emp.designation || 'Staff'})
+                      {emp.employee_name || emp.name} ({emp.name})
                     </div>
                   ))}
                 </div>
@@ -531,7 +533,7 @@ export function SafetyFirstAidFormModal({ onClose, onSubmit, employeeList, handl
                 />
                 {showEmployeeDropdown && activeSearchField === 'firstAidSupervisor' && (
                   <div className="autocomplete-dropdown">
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         className="dropdown-item"
@@ -540,7 +542,7 @@ export function SafetyFirstAidFormModal({ onClose, onSubmit, employeeList, handl
                           setShowEmployeeDropdown(false);
                         }}
                       >
-                        {emp.employee_name || emp.name} ({emp.designation || 'Supervisor'})
+                        {emp.employee_name || emp.name} ({emp.name})
                       </div>
                     ))}
                   </div>
@@ -648,7 +650,7 @@ export function SafetySwabFormModal({ onClose, onSubmit, saving, employeeList, h
                 />
                 {showEmployeeDropdown && activeSearchField === 'swabAnalyst' && (
                   <div className="autocomplete-dropdown">
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div
                         key={emp.name}
                         className="dropdown-item"
@@ -657,7 +659,7 @@ export function SafetySwabFormModal({ onClose, onSubmit, saving, employeeList, h
                           setShowEmployeeDropdown(false);
                         }}
                       >
-                        {emp.employee_name || emp.name} ({emp.designation || 'Staff'})
+                        {emp.employee_name || emp.name} ({emp.name})
                       </div>
                     ))}
                   </div>
@@ -1113,7 +1115,7 @@ export function SafetyForm37Modal({ onClose, onSubmit, saving, employeeList, han
                 />
                 {showEmployeeDropdown && activeSearchField === 'inductionInductee' && (
                   <div className="autocomplete-dropdown">
-                    {employeeList.map(emp => (
+                    {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                       <div key={emp.name} className="dropdown-item" onClick={() => { setName(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
                         {emp.employee_name || emp.name}
                       </div>
@@ -1208,7 +1210,7 @@ export function SafetyForm37Modal({ onClose, onSubmit, saving, employeeList, han
                   />
                   {showEmployeeDropdown && activeSearchField === 'inductionInductor' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div key={emp.name} className="dropdown-item" onClick={() => { setInductorName(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
                           {emp.employee_name || emp.name}
                         </div>
@@ -1241,7 +1243,7 @@ export function SafetyForm37Modal({ onClose, onSubmit, saving, employeeList, han
                   />
                   {showEmployeeDropdown && activeSearchField === 'inductionApprovedBy' && (
                     <div className="autocomplete-dropdown">
-                      {employeeList.map(emp => (
+                      {employeeList.filter(emp => !emp.status || emp.status === 'Active').map(emp => (
                         <div key={emp.name} className="dropdown-item" onClick={() => { setApprovedByName(`${emp.employee_name || emp.name} (${emp.name})`); setShowEmployeeDropdown(false); }}>
                           {emp.employee_name || emp.name}
                         </div>
@@ -1282,8 +1284,26 @@ export default function SafetyTab({
   setActiveSafetyForm,
   setViewingSafetyRecord,
   workOrders = [],
-  formPermissions = null
+  formPermissions = null,
+  onRefreshSafetyRecords = null
 }) {
+  const [safetyWOFilter, setSafetyWOFilter] = useState('All');
+  const [safetyFromDate, setSafetyFromDate] = useState('');
+  const [safetyToDate, setSafetyToDate] = useState('');
+  const [visibleCount, setVisibleCount] = useState(25);
+  const [serverLimit, setServerLimit] = useState(200);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const finalSafetyRecords = deduplicateRecords(filteredSafetyRecords || []).filter(rec => {
+    const recWO = rec.work_order || rec.workOrder || '';
+    const recDate = normalizeRecordDate(rec);
+    if (safetyWOFilter === '__NONE__' && recWO) return false;
+    if (safetyWOFilter !== 'All' && safetyWOFilter !== '__NONE__' && recWO !== safetyWOFilter) return false;
+    if (safetyFromDate && (!recDate || recDate < safetyFromDate)) return false;
+    if (safetyToDate && (!recDate || recDate > safetyToDate)) return false;
+    return true;
+  });
+
   // Safety dashboard cards calculations
   const getDaysSinceLastIncident = () => {
     const incidentLogs = safetyRecords.filter(r => r.type === 'Incident Report');
@@ -1564,15 +1584,140 @@ export default function SafetyTab({
               onChange={(e) => setSafetyFilterType(e.target.value)}
             >
               <option value="All">All Form Types</option>
-              <option value="Incident Report">Incident Reports</option>
-              <option value="First Aid Log">First Aid Logs</option>
-              <option value="Swab Test">Swab Tests</option>
-              <option value="Induction Log">Induction Logs</option>
+              <option value="Accident and Disease Notification Report">Accident &amp; Disease Notification</option>
+              <option value="Standard Form 17 For First Aid">Form 17: First Aid</option>
+              <option value="Enviromental Swab Test">Environmental Swab Test</option>
+              <option value="Injury Report">Injury Report</option>
+              <option value="Induction">Induction</option>
+              <option value="Employee Screening">Employee Screening</option>
+              {Array.from(new Set((safetyRecords || []).map(r => r.type).filter(Boolean)))
+                .filter(t => ![
+                  'Accident and Disease Notification Report',
+                  'Standard Form 17 For First Aid',
+                  'Enviromental Swab Test',
+                  'Injury Report',
+                  'Induction',
+                  'Employee Screening'
+                ].includes(t))
+                .map(t => <option key={t} value={t}>{t}</option>)}
             </select>
+            <select
+              className="form-input"
+              style={{ width: '175px', height: '34px', padding: '6px 10px', fontSize: '12px' }}
+              value={safetyWOFilter}
+              onChange={(e) => { setSafetyWOFilter(e.target.value); setSafetyPage(1); }}
+            >
+              <option value="All">All Work Orders</option>
+              <option value="__NONE__">No Work Order</option>
+              {Array.from(new Set([
+                ...(workOrders || []).map(w => w?.id).filter(Boolean),
+                ...(safetyRecords || []).map(r => r.work_order || r.workOrder).filter(Boolean)
+              ])).sort().map(wo => (
+                <option key={wo} value={wo}>{wo}</option>
+              ))}
+            </select>
+            <input
+              type="date"
+              className="form-input"
+              style={{ width: '130px', height: '34px', padding: '5px 8px', fontSize: '12px' }}
+              value={safetyFromDate}
+              onChange={(e) => { setSafetyFromDate(e.target.value); setSafetyPage(1); }}
+              title="From Date"
+            />
+            <input
+              type="date"
+              className="form-input"
+              style={{ width: '130px', height: '34px', padding: '5px 8px', fontSize: '12px' }}
+              value={safetyToDate}
+              onChange={(e) => { setSafetyToDate(e.target.value); setSafetyPage(1); }}
+              title="To Date"
+            />
+            {(safetySearchQuery || safetyFilterType !== 'All' || safetyWOFilter !== 'All' || safetyFromDate || safetyToDate) && (
+              <button
+                type="button"
+                className="secondary-btn"
+                style={{ height: '34px', padding: '0 10px', fontSize: '11px' }}
+                onClick={() => {
+                  setSafetySearchQuery('');
+                  setSafetyFilterType('All');
+                  setSafetyWOFilter('All');
+                  setSafetyFromDate('');
+                  setSafetyToDate('');
+                  setSafetyPage(1);
+                }}
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary-btn"
+              disabled={finalSafetyRecords.length === 0}
+              style={{ height: '34px', padding: '0 12px', fontSize: '11px', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              onClick={async () => {
+                let source = safetyRecords || [];
+                if (onRefreshSafetyRecords) {
+                  const fresh = await onRefreshSafetyRecords(5000);
+                  if (Array.isArray(fresh) && fresh.length > 0) source = fresh;
+                }
+                const typeAliasMap = {
+                  'Incident Report': ['Incident Report', 'Injury Report', 'Accident and Disease Notification Report'],
+                  'First Aid Log': ['First Aid Log', 'Standard Form 17 For First Aid'],
+                  'Swab Test': ['Swab Test', 'Enviromental Swab Test'],
+                  'Induction Log': ['Induction Log', 'Induction']
+                };
+                const q = (safetySearchQuery || '').toLowerCase();
+                const exportRows = deduplicateRecords(source).filter(rec => {
+                  const detailsText = typeof rec.details === 'string'
+                    ? rec.details
+                    : (rec.details && typeof rec.details === 'object' ? JSON.stringify(rec.details) : '');
+                  const matchesSearch = !q ||
+                    (rec.id && String(rec.id).toLowerCase().includes(q)) ||
+                    (rec.type && String(rec.type).toLowerCase().includes(q)) ||
+                    (rec.operator && String(rec.operator).toLowerCase().includes(q)) ||
+                    (rec.injuredPerson && String(rec.injuredPerson).toLowerCase().includes(q)) ||
+                    (rec.work_order && String(rec.work_order).toLowerCase().includes(q)) ||
+                    detailsText.toLowerCase().includes(q);
+                  const matchesType = safetyFilterType === 'All' ||
+                    rec.type === safetyFilterType ||
+                    (typeAliasMap[safetyFilterType] && typeAliasMap[safetyFilterType].includes(rec.type));
+                  const recWO = rec.work_order || rec.workOrder || '';
+                  const recDate = normalizeRecordDate(rec);
+                  const matchesWO = safetyWOFilter === 'All' ? true : safetyWOFilter === '__NONE__' ? !recWO : recWO === safetyWOFilter;
+                  const matchesFrom = !safetyFromDate || (recDate && recDate >= safetyFromDate);
+                  const matchesTo = !safetyToDate || (recDate && recDate <= safetyToDate);
+                  return matchesSearch && matchesType && matchesWO && matchesFrom && matchesTo;
+                });
+                const summary = buildFilterSummary({
+                  search: safetySearchQuery,
+                  formType: safetyFilterType,
+                  workOrder: safetyWOFilter,
+                  fromDate: safetyFromDate,
+                  toDate: safetyToDate
+                });
+                exportLogsToCsv(
+                  exportRows,
+                  'safety_register_logs',
+                  [
+                    { label: 'Log ID', key: 'id' },
+                    { label: 'Form Type', key: 'type' },
+                    { label: 'Work Order', getValue: r => r.work_order || r.workOrder || '' },
+                    { label: 'Target / Analyst', getValue: r => r.injuredPerson || r.analyst || '' },
+                    { label: 'Workflow Status', getValue: r => r.workflow_state || r.status || '' },
+                    { label: 'Logged By', getValue: r => r.operator || '' },
+                    { label: 'Timestamp', getValue: r => String(r.date || r.timestamp || '').split('.')[0] }
+                  ],
+                  summary
+                );
+              }}
+            >
+              <Download size={13} />
+              <span>Export Report</span>
+            </button>
           </div>
         </div>
 
-        {filteredSafetyRecords.length === 0 ? (
+        {finalSafetyRecords.length === 0 ? (
           <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px', padding: '24px 0' }}>
             No safety events logged matching the search criteria.
           </p>
@@ -1594,25 +1739,32 @@ export default function SafetyTab({
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredSafetyRecords.slice((safetyPage - 1) * 20, safetyPage * 20).map((rec) => {
+                  {finalSafetyRecords.slice(0, visibleCount).map((rec) => {
                     let summary = '';
                     let logger = rec.operator || 'Not Signed';
                     let target = rec.injuredPerson || rec.analyst || 'N/A';
 
-                    if (rec.type === 'Incident Report') {
-                      summary = `Lost Time: ${rec.daysLost || 0} days - ${rec.incidentNature || 'Injury'}`;
-                    } else if (rec.type === 'First Aid Log') {
-                      summary = `First Aid: ${rec.treatmentGiven || '-'}`;
-                      logger = rec.verifiedBy || 'N/A';
-                    } else if (rec.type === 'Swab Test') {
-                      const passed = ['filtration', 'infeed', 'cleanRoom', 'labelling', 'blowing'].every(l => {
-                        return Number(rec.swabData?.[l]?.yeast || 0) <= 15 && Number(rec.swabData?.[l]?.mould || 0) <= 15 && Number(rec.swabData?.[l]?.hpc || 0) <= 15;
-                      });
-                      summary = passed ? 'Compliance Pass' : 'Contamination Warning';
-                    } else if (rec.type === 'Induction Log') {
-                      summary = `Reason: ${rec.reasonForVisit || '-'} • Areas: ${rec.visitingAreas || '-'}`;
-                      logger = rec.inductorName || 'N/A';
-                      target = rec.name || 'N/A';
+                    const det = (rec.details && typeof rec.details === 'object') ? rec.details : {};
+                    if (rec.type === 'Incident Report' || rec.type === 'Accident and Disease Notification Report' || rec.type === 'Injury Report') {
+                      summary = `Lost Time: ${rec.daysLost || det.days_lost || 0} days - ${rec.incidentNature || det.nature_of_injury || det.incident_type || 'Safety Event'}`;
+                    } else if (rec.type === 'First Aid Log' || rec.type === 'Standard Form 17 For First Aid') {
+                      summary = `First Aid: ${rec.treatmentGiven || det.treatment_given || det.nature_of_injury || '-'}`;
+                      logger = rec.verifiedBy || det.verified_by || rec.operator || 'N/A';
+                    } else if (rec.type === 'Swab Test' || rec.type === 'Enviromental Swab Test') {
+                      if (rec.swabData) {
+                        const passed = ['filtration', 'infeed', 'cleanRoom', 'labelling', 'blowing'].every(l => {
+                          return Number(rec.swabData?.[l]?.yeast || 0) <= 15 && Number(rec.swabData?.[l]?.mould || 0) <= 15 && Number(rec.swabData?.[l]?.hpc || 0) <= 15;
+                        });
+                        summary = passed ? 'Compliance Pass' : 'Contamination Warning';
+                      } else {
+                        summary = det.area || det.location || det.remarks || 'Swab Test Logged';
+                      }
+                    } else if (rec.type === 'Induction Log' || rec.type === 'Induction') {
+                      summary = `Reason: ${rec.reasonForVisit || det.reason_for_visit || '-'} • Areas: ${rec.visitingAreas || det.visiting_areas || '-'}`;
+                      logger = rec.inductorName || det.inductor_name || rec.operator || 'N/A';
+                      target = rec.name || det.visitor_name || det.employee_name || 'N/A';
+                    } else {
+                      summary = det.remarks || det.comments || rec.workflow_state || 'Logged';
                     }
 
                     return (
@@ -1659,27 +1811,34 @@ export default function SafetyTab({
                 </tbody>
               </table>
             </div>
-            {/* Safety Pagination */}
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', marginTop: '16px' }}>
-              <button
-                type="button"
-                className="secondary-btn"
-                disabled={safetyPage === 1}
-                onClick={() => setSafetyPage(prev => Math.max(1, prev - 1))}
-              >
-                Previous
-              </button>
-              <span style={{ fontSize: '13px', fontWeight: '600' }}>
-                Page {safetyPage} of {Math.max(1, Math.ceil(filteredSafetyRecords.length / 20))}
+            {/* Load More (25 per batch) */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px', flexWrap: 'wrap', gap: '10px' }}>
+              <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                Showing {Math.min(visibleCount, finalSafetyRecords.length)} of {finalSafetyRecords.length} records
               </span>
-              <button
-                type="button"
-                className="secondary-btn"
-                disabled={safetyPage === Math.max(1, Math.ceil(filteredSafetyRecords.length / 20))}
-                onClick={() => setSafetyPage(prev => Math.min(Math.max(1, Math.ceil(filteredSafetyRecords.length / 20)), prev + 1))}
-              >
-                Next
-              </button>
+              {(visibleCount < finalSafetyRecords.length || (safetyRecords || []).length >= serverLimit) && (
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  disabled={loadingMore}
+                  onClick={async () => {
+                    const nextVis = visibleCount + 25;
+                    setVisibleCount(nextVis);
+                    if (onRefreshSafetyRecords && nextVis > serverLimit) {
+                      const nextLim = serverLimit + 200;
+                      setLoadingMore(true);
+                      try {
+                        await onRefreshSafetyRecords(nextLim);
+                        setServerLimit(nextLim);
+                      } finally {
+                        setLoadingMore(false);
+                      }
+                    }
+                  }}
+                >
+                  {loadingMore ? 'Loading...' : 'Load More (+25)'}
+                </button>
+              )}
             </div>
           </>
         )}

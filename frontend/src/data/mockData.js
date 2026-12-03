@@ -1,4 +1,4 @@
-// Cleaned Data Module - All data is fetched live from ERPNext
+// Cleaned Data Module - All data is fetched live 
 export const PRODUCTS = [];
 export const BOMS = {};
 export const INITIAL_INVENTORY = {};
